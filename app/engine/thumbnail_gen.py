@@ -269,4 +269,10 @@ class ThumbnailGenerator:
             except Exception:
                 pass
 
+        # Enforce YouTube Data API / Studio 2 MB max thumbnail size limit
+        if os.path.exists(output_path) and os.path.getsize(output_path) > 1_900_000:
+            img = cv2.imread(output_path)
+            if img is not None:
+                cv2.imwrite(output_path, img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+
         return os.path.abspath(output_path)

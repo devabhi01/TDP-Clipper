@@ -394,9 +394,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 </div>
             ` : '';
 
-            const descText = (s.description || '').replace(/"/g, '&quot;');
-            const titleText = (s.title || '').replace(/"/g, '&quot;');
-            const tagsText = (s.hashtags_str || '').replace(/"/g, '&quot;');
+            const descEnc = encodeURIComponent(s.description || '');
+            const titleEnc = encodeURIComponent(s.title || '');
+            const tagsEnc = encodeURIComponent(s.hashtags_str || '');
+            const ytTagsEnc = encodeURIComponent(s.tags_csv || '');
             const videoSrc = s.video_url || `/outputs/${s.filename}`;
 
             card.innerHTML = `
@@ -411,8 +412,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 <div class="short-info">
                     <div class="meta-field">
                         <div class="field-header">
-                            <span class="field-label">${s.series_part ? `🎬 Part ${s.series_part} Series` : '🔥 Viral Title'}</span>
-                            <button class="btn-copy" onclick="copyText('${titleText}', this)">Copy</button>
+                            <span class="field-label">${s.series_part ? `🎬 Part ${s.series_part} YouTube Title` : '🔥 YouTube Title'}</span>
+                            <button class="btn-copy" onclick="copyText(decodeURIComponent('${titleEnc}'), this)">Copy</button>
                         </div>
                         <p class="field-val title-val">${s.title}</p>
                     </div>
@@ -420,20 +421,30 @@ document.addEventListener("DOMContentLoaded", () => {
                     ${s.description ? `
                     <div class="meta-field">
                         <div class="field-header">
-                            <span class="field-label">📝 Description</span>
-                            <button class="btn-copy" onclick="copyText('${descText}', this)">Copy</button>
+                            <span class="field-label">📝 YouTube Description</span>
+                            <button class="btn-copy" onclick="copyText(decodeURIComponent('${descEnc}'), this)">Copy</button>
                         </div>
-                        <p class="field-val desc-val">${s.description}</p>
+                        <p class="field-val desc-val" style="white-space: pre-line;">${s.description}</p>
                     </div>
                     ` : ''}
 
                     ${s.hashtags_str ? `
                     <div class="meta-field">
                         <div class="field-header">
-                            <span class="field-label">🏷️ Hashtags</span>
-                            <button class="btn-copy" onclick="copyText('${tagsText}', this)">Copy</button>
+                            <span class="field-label">#️⃣ Hashtags</span>
+                            <button class="btn-copy" onclick="copyText(decodeURIComponent('${tagsEnc}'), this)">Copy</button>
                         </div>
                         <p class="field-val tags-val">${s.hashtags_str}</p>
+                    </div>
+                    ` : ''}
+
+                    ${s.tags_csv ? `
+                    <div class="meta-field">
+                        <div class="field-header">
+                            <span class="field-label">🏷️ YouTube Studio Tags</span>
+                            <button class="btn-copy" onclick="copyText(decodeURIComponent('${ytTagsEnc}'), this)">Copy</button>
+                        </div>
+                        <p class="field-val tags-val">${s.tags_csv}</p>
                     </div>
                     ` : ''}
 

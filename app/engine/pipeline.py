@@ -312,6 +312,8 @@ class VideoEnginePipeline:
             if tag not in niche_tags:
                 niche_tags.append(tag)
 
+        yt_category_id = "22" if (framing_mode == "podcast_split" or "podcast" in combined_ctx) else "20"
+
         for idx, c in enumerate(clips):
             part_num = c.get("series_part", idx + 1)
             # Gather spoken text inside this clip window for authentic hooks/descriptions
@@ -319,13 +321,27 @@ class VideoEnginePipeline:
                 s["text"].strip() for s in segments
                 if s.get("end", 0) >= c["start"] and s.get("start", 0) <= c["end"] and s.get("text")
             ).strip()
-            hook_snippet = (c.get("hook") or clip_speech or c.get("title") or "Watch till the end!").strip()
-            hook_words = hook_snippet.split()
-            punchy_headline = " ".join(hook_words[:5]).upper() if hook_words else "MUST WATCH!"
-            if len(punchy_headline) > 34:
-                punchy_headline = punchy_headline[:34].rsplit(" ", 1)[0]
+            raw_hook = (c.get("hook") or clip_speech or c.get("title") or "Watch till the end!").strip()
+            # Strip internal timestamp/debug prefixes from hooks and titles
+            clean_hook = _re.sub(r"^(?:Clip|Moment|Action Peak|Action Sequence)\s*@\s*\d+m\d+s:?\s*", "", raw_hook, flags=_re.IGNORECASE).strip()
+            hook_snippet = clean_hook or "Watch till the end!"
 
-            # Build clean deduplicated hashtags (max 9)
+            hook_words = hook_snippet.split()
+            punchy_headline = " ".join(hook_words[:4]).upper() if hook_words else "WAIT FOR IT!"
+            if len(punchy_headline) > 32:
+                punchy_headline = punchy_headline[:32].rsplit(" ", 1)[0]
+
+            # Build YouTube-optimal Title (no raw timestamps, <= 100 chars, includes #Shorts)
+            raw_title = _re.sub(r"^(?:Clip|Moment|Action Peak|Action Sequence)\s*@\s*\d+m\d+s:?\s*", "", c.get("title", ""), flags=_re.IGNORECASE).strip()
+            if not raw_title or raw_title.lower() in {"peak reaction & gameplay highlight", "intense gameplay action sequence"}:
+                raw_title = f"{hook_snippet[:58].rstrip('., ')} 😱"
+            if series_mode and not raw_title.startswith("[Part"):
+                raw_title = f"[Part {part_num}] {raw_title}"
+            if "#shorts" not in raw_title.lower() and len(raw_title) <= 90:
+                raw_title = f"{raw_title} #Shorts"
+            c["title"] = raw_title[:100].strip()
+
+            # Build clean deduplicated YouTube hashtags (3-8 focused tags per YouTube best practice)
             base_tags = ["#Shorts", "#YouTubeShorts", "#Viral"]
             if series_mode:
                 base_tags = [f"#Part{part_num}", "#Series"] + base_tags
@@ -334,23 +350,29 @@ class VideoEnginePipeline:
                 clean_t = t if t.startswith("#") else f"#{t}"
                 if clean_t.lower() not in {x.lower() for x in merged_tags}:
                     merged_tags.append(clean_t)
-                if len(merged_tags) >= 9:
+                if len(merged_tags) >= 8:
                     break
+            c["hashtags"] = merged_tags
 
-            if not c.get("hashtags"):
-                c["hashtags"] = merged_tags
-            else:
-                # Ensure broad + niche tags are included cleanly up to 9
-                c["hashtags"] = merged_tags
+            # Build plain YouTube Studio API tags (no '#', <= 500 chars total)
+            api_tags = []
+            tags_char_len = 0
+            for t in merged_tags + niche_tags:
+                plain = t.lstrip("#").strip()
+                if plain and plain.lower() not in {x.lower() for x in api_tags}:
+                    if tags_char_len + len(plain) + 1 <= 480:
+                        api_tags.append(plain)
+                        tags_char_len += len(plain) + 1
+            c["tags"] = api_tags
+            c["tags_csv"] = ", ".join(api_tags)
+            c["youtube_category_id"] = yt_category_id
 
             if series_mode:
                 c["series_part"] = part_num
-                if not c["title"].startswith("[Part"):
-                    c["title"] = f"[Part {part_num}] {c['title']}"
                 if not c.get("description"):
                     c["description"] = (
                         f"😱 \"{hook_snippet[:110]}\"\n\n"
-                        f"🎬 Part {part_num} of {effective_series_title} — Follow & subscribe for Part {part_num + 1}! 👇\n"
+                        f"🎬 Part {part_num} of {effective_series_title} — Subscribe for Part {part_num + 1}! 👇\n"
                         f"💬 What was your favorite moment? Comment below!\n\n"
                         f"{' '.join(c['hashtags'])}"
                     )
@@ -360,12 +382,16 @@ class VideoEnginePipeline:
                 if not c.get("description"):
                     c["description"] = (
                         f"😱 \"{hook_snippet[:110]}\"\n\n"
-                        f"📺 Highlight from: {title[:65]}\n"
+                        f"📺 Full Video: {title[:65]}\n"
                         f"💬 Wait till the end — what would you do here? Drop a comment! 👇\n\n"
                         f"{' '.join(c['hashtags'])}"
                     )
                 if not c.get("thumbnail_headline"):
                     c["thumbnail_headline"] = punchy_headline or "WAIT FOR IT!"
+
+            # Ensure hashtags appear in description for YouTube Shorts indexing
+            if c.get("description") and "#shorts" not in c["description"].lower():
+                c["description"] = c["description"].rstrip() + "\n\n" + " ".join(c["hashtags"])
 
             if "thumbnail_timestamp" not in c:
                 c["thumbnail_timestamp"] = c["start"] + ((c["end"] - c["start"]) * 0.45)
@@ -460,6 +486,9 @@ class VideoEnginePipeline:
                 "description": clip.get("description", ""),
                 "hashtags": clip.get("hashtags", []),
                 "hashtags_str": " ".join(clip.get("hashtags", [])),
+                "tags": clip.get("tags", []),
+                "tags_csv": clip.get("tags_csv", ""),
+                "youtube_category_id": clip.get("youtube_category_id", "20"),
                 "duration": clip["duration"],
                 "start": clip["start"],
                 "end": clip["end"],
@@ -483,6 +512,9 @@ class VideoEnginePipeline:
                 "description": meta_data["description"],
                 "hashtags": meta_data["hashtags"],
                 "hashtags_str": meta_data["hashtags_str"],
+                "tags": meta_data["tags"],
+                "tags_csv": meta_data["tags_csv"],
+                "youtube_category_id": meta_data["youtube_category_id"],
                 "start": clip["start"],
                 "end": clip["end"],
                 "duration": clip["duration"],
