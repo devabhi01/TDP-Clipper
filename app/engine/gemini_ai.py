@@ -88,6 +88,10 @@ CRITICAL RULES FOR PEAK SHORT-FORM RETENTION:
 4. CLEAN BOUNDARIES: Do NOT cut mid-sentence or mid-word. Start right as the reaction/thought begins, and end cleanly right after the punchline, climax, or cliffhanger.
 5. MULTILINGUAL & SLANG UNDERSTANDING: Fully recognize gaming slang and reactions in English, Hindi, and Hinglish (e.g. "bhai", "op", "khatam", "bhenchod", "mar gaya", "clutch", "headshot", "wtf", "no way").
 6. VIRAL TITLES & HOOKS: Create ultra high-CTR titles (under 50 chars) using ALL-CAPS power words, curiosity gaps, and 1-2 emojis (e.g. "HE REALLY TRIED THIS IN GTA 6?! 💀", "THE MOST ILLEGAL CAR IN GTA 6 🏎️💨").
+7. HIGH-RETENTION DESCRIPTIONS & TARGETED HASHTAGS:
+   - Write a 3-line description: (1) punchy curiosity hook referencing what happens in the clip, (2) brief context + shoutout/series note, (3) comment-bait CTA question ("What would you do? 👇") followed by relevant hashtags.
+   - Generate 6 to 9 targeted hashtags mixing broad discovery tags (#Shorts #YouTubeShorts #Viral) with specific game/creator/topic tags extracted from the video title and clip content.
+   - Make "thumbnail_headline" a super punchy 2 to 5 word ALL-CAPS hook (e.g. "NO WAY HE ESCAPED!", "WAIT FOR THE END!").
 
 Provide your response strictly as valid JSON in the following format:
 {{

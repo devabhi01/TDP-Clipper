@@ -290,28 +290,84 @@ class VideoEnginePipeline:
                     custom_prompt=custom_prompt,
                     chat_messages=chat_messages
                 )
-        # Add default hashtags, descriptions & thumbnail timestamps if not provided by LLM
+        # Enrich hashtags, descriptions & thumbnail headlines using transcript + title + prompt context
+        import re as _re
+        title_tokens = [
+            t for t in _re.findall(r"[A-Za-z0-9]+", title)
+            if len(t) >= 3 and t.lower() not in {"the", "and", "for", "with", "this", "that", "from", "part", "live", "stream", "video", "official", "full", "gameplay"}
+        ]
+        niche_tags = []
+        combined_ctx = f"{title} {custom_prompt or ''}".lower()
+        if any(k in combined_ctx for k in ["gta6", "gta 6", "gta vi", "gta"]):
+            niche_tags.extend(["#GTA6", "#GTAVI"])
+        if framing_mode == "podcast_split" or "podcast" in combined_ctx:
+            niche_tags.extend(["#Podcast", "#PodcastClips"])
+        else:
+            niche_tags.append("#Gaming")
+        if dl_res.get("is_live") or "live" in combined_ctx:
+            niche_tags.append("#LiveStream")
+        for tok in title_tokens[:4]:
+            tag = "#" + tok.capitalize()
+            if tag not in niche_tags:
+                niche_tags.append(tag)
+
         for idx, c in enumerate(clips):
             part_num = c.get("series_part", idx + 1)
+            # Gather spoken text inside this clip window for authentic hooks/descriptions
+            clip_speech = " ".join(
+                s["text"].strip() for s in segments
+                if s.get("end", 0) >= c["start"] and s.get("start", 0) <= c["end"] and s.get("text")
+            ).strip()
+            hook_snippet = (c.get("hook") or clip_speech or c.get("title") or "Watch till the end!").strip()
+            hook_words = hook_snippet.split()
+            punchy_headline = " ".join(hook_words[:5]).upper() if hook_words else "MUST WATCH!"
+            if len(punchy_headline) > 34:
+                punchy_headline = punchy_headline[:34].rsplit(" ", 1)[0]
+
+            # Build clean deduplicated hashtags (max 9)
+            base_tags = ["#Shorts", "#YouTubeShorts", "#Viral"]
+            if series_mode:
+                base_tags = [f"#Part{part_num}", "#Series"] + base_tags
+            merged_tags = []
+            for t in (c.get("hashtags") or []) + base_tags + niche_tags:
+                clean_t = t if t.startswith("#") else f"#{t}"
+                if clean_t.lower() not in {x.lower() for x in merged_tags}:
+                    merged_tags.append(clean_t)
+                if len(merged_tags) >= 9:
+                    break
+
+            if not c.get("hashtags"):
+                c["hashtags"] = merged_tags
+            else:
+                # Ensure broad + niche tags are included cleanly up to 9
+                c["hashtags"] = merged_tags
+
             if series_mode:
                 c["series_part"] = part_num
-                if not c["title"].startswith(f"[Part"):
+                if not c["title"].startswith("[Part"):
                     c["title"] = f"[Part {part_num}] {c['title']}"
                 if not c.get("description"):
-                    c["description"] = f"Part {part_num} of {effective_series_title}! Watch next part on channel. Follow for more! 👇"
-                if not c.get("hashtags"):
-                    c["hashtags"] = [f"#Part{part_num}", "#Series", "#GTA6", "#Gaming", "#Shorts", "#Viral"]
-                if "thumbnail_headline" not in c:
-                    c["thumbnail_headline"] = f"PART {part_num}: {c.get('hook', 'INSANE MOMENT')[:18].upper()}"
+                    c["description"] = (
+                        f"😱 \"{hook_snippet[:110]}\"\n\n"
+                        f"🎬 Part {part_num} of {effective_series_title} — Follow & subscribe for Part {part_num + 1}! 👇\n"
+                        f"💬 What was your favorite moment? Comment below!\n\n"
+                        f"{' '.join(c['hashtags'])}"
+                    )
+                if not c.get("thumbnail_headline"):
+                    c["thumbnail_headline"] = punchy_headline or "INSANE MOMENT!"
             else:
-                if "description" not in c or not c["description"]:
-                    c["description"] = f"Top highlight from {title}! Check out the action. Follow for more shorts! 👇"
-                if "hashtags" not in c or not c["hashtags"]:
-                    c["hashtags"] = ["#Shorts", "#Viral", "#Gaming", "#Clip", "#Highlights"]
-                if "thumbnail_headline" not in c:
-                    c["thumbnail_headline"] = "INSANE MOMENT!"
+                if not c.get("description"):
+                    c["description"] = (
+                        f"😱 \"{hook_snippet[:110]}\"\n\n"
+                        f"📺 Highlight from: {title[:65]}\n"
+                        f"💬 Wait till the end — what would you do here? Drop a comment! 👇\n\n"
+                        f"{' '.join(c['hashtags'])}"
+                    )
+                if not c.get("thumbnail_headline"):
+                    c["thumbnail_headline"] = punchy_headline or "WAIT FOR IT!"
+
             if "thumbnail_timestamp" not in c:
-                c["thumbnail_timestamp"] = c["start"] + ((c["end"] - c["start"]) / 2.0)
+                c["thumbnail_timestamp"] = c["start"] + ((c["end"] - c["start"]) * 0.45)
 
         # 5. Render Shorts & Thumbnails
         prompt_directives = parse_prompt_edit_directives(custom_prompt)
@@ -366,9 +422,8 @@ class VideoEnginePipeline:
 
             # Generate Thumbnail
             thumb_file = os.path.join(thumbs_dir, f"{clip_base}_thumb.jpg")
-            thumb_headline = clip.get("thumbnail_headline", "WATCH THIS!")
-            if series_mode and not thumb_headline.startswith("PART"):
-                thumb_headline = f"PART {clip_idx}: {thumb_headline}"
+            thumb_headline = clip.get("thumbnail_headline", "WAIT FOR IT!")
+            thumb_badge = f"PART {part_num or clip_idx}" if series_mode else ("PODCAST CLIP" if framing_mode == "podcast_split" else ("LIVE CLIP" if dl_res.get("is_live") else "VIRAL CLIP"))
             thumb_time = clip.get("thumbnail_timestamp", clip["start"] + 3.0)
 
             try:
@@ -376,7 +431,8 @@ class VideoEnginePipeline:
                     video_path=exported_file,
                     timestamp=max(0.5, thumb_time - clip["start"]),
                     headline=thumb_headline,
-                    output_filename=thumb_file
+                    output_filename=thumb_file,
+                    badge_text=thumb_badge
                 )
             except Exception as e:
                 logger.warning(f"Thumbnail generation failed: {e}")
