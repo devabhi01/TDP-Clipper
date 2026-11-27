@@ -114,7 +114,7 @@ class ThumbnailGenerator:
             if brightness < 18.0:
                 continue
 
-            sharpness = float(np.Laplacian(gray, cv2.CV_64F).var())
+            sharpness = float(cv2.Laplacian(gray, cv2.CV_64F).var())
             hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
             saturation = float(np.mean(hsv[:, :, 1]))
 
