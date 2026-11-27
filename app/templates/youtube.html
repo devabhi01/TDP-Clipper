@@ -136,8 +136,11 @@
                             </label>
                         </div>
                         <div id="scheduleOptions" style="display: none; margin-top: 10px;">
+                            <label for="schedule_start_at" style="font-size: 0.85rem; color: #a5b4fc;">First Short Publish Date &amp; Time (Local Time — leave blank for 15 mins from now)</label>
+                            <input type="datetime-local" id="schedule_start_at" style="margin-top: 4px; margin-bottom: 10px;">
                             <label for="schedule_interval_hours" style="font-size: 0.85rem; color: #a5b4fc;">Publish Interval Between Shorts (Hours)</label>
                             <select id="schedule_interval_hours" style="margin-top: 4px;">
+                                <option value="1">Every 1 Hour</option>
                                 <option value="2">Every 2 Hours</option>
                                 <option value="4" selected>Every 4 Hours (Recommended)</option>
                                 <option value="6">Every 6 Hours</option>
@@ -184,9 +187,12 @@
 
         <!-- Bottom: Ready-to-Upload Shorts & Upload History -->
         <section class="results-section" style="margin-top: 24px;">
-            <div class="results-header">
-                <h2>🎬 3. Ready Shorts &amp; 1-Click YouTube Upload</h2>
-                <button type="button" id="refreshClipsBtn" class="btn-start-fresh" style="padding: 7px 14px; font-size: 0.84rem;">🔄 Refresh</button>
+            <div class="results-header" style="flex-wrap: wrap; gap: 10px;">
+                <h2>🎬 3. Ready Shorts &amp; 1-Click / Scheduled Upload</h2>
+                <div style="display: flex; gap: 8px; align-items: center;">
+                    <button type="button" id="scheduleAllBtn" class="btn-primary" style="margin-top: 0; padding: 8px 14px; font-size: 0.84rem;">🗓️ Schedule All Pending Shorts</button>
+                    <button type="button" id="refreshClipsBtn" class="btn-start-fresh" style="padding: 7px 14px; font-size: 0.84rem;">🔄 Refresh</button>
+                </div>
             </div>
             <div id="readyClipsGrid" class="shorts-grid" style="margin-bottom: 28px;">
                 <div class="empty-results"><p>Loading generated Shorts...</p></div>

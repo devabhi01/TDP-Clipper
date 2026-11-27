@@ -548,8 +548,11 @@ class VideoEnginePipeline:
                     update(94.0 + (u_idx / max(1, len(rendered_shorts))) * 4.0, f"Uploading Short #{u_idx+1}/{len(rendered_shorts)} to YouTube...")
                     publish_at = None
                     if sched_enabled:
-                        target_dt = datetime.datetime.utcnow() + datetime.timedelta(minutes=15) + datetime.timedelta(hours=u_idx * sched_hours)
-                        publish_at = target_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+                        publish_at = self.youtube_uploader.compute_publish_at(
+                            index=u_idx,
+                            start_at_utc=yt_settings.get("schedule_start_at"),
+                            interval_hours=sched_hours
+                        )
                     try:
                         up_res = self.youtube_uploader.upload_short(
                             video_path=s["file_path"],

@@ -27,6 +27,7 @@ DEFAULT_SETTINGS = {
     "made_for_kids": False,
     "upload_thumbnail": True,
     "schedule_enabled": False,
+    "schedule_start_at": "",
     "schedule_interval_hours": 4,
     "extra_tags": "",
 }
@@ -157,6 +158,34 @@ class YouTubeUploader:
         cfg["settings"] = cur
         self._save_config(cfg)
         return cur
+
+    def compute_publish_at(
+        self,
+        index: int = 0,
+        start_at_utc: Optional[str] = None,
+        interval_hours: int = 4
+    ) -> str:
+        """
+        Compute a valid future UTC ISO-8601 publishAt timestamp for YouTube Data API v3.
+        If start_at_utc is empty or in the past, defaults to 15 minutes from now.
+        """
+        now_utc = datetime.datetime.utcnow()
+        min_start = now_utc + datetime.timedelta(minutes=15)
+        base_dt = min_start
+
+        if start_at_utc and str(start_at_utc).strip():
+            raw = str(start_at_utc).strip().rstrip("Z")
+            try:
+                parsed = datetime.datetime.fromisoformat(raw)
+                if parsed.tzinfo is not None:
+                    parsed = parsed.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+                if parsed > min_start:
+                    base_dt = parsed
+            except ValueError:
+                pass
+
+        target_dt = base_dt + datetime.timedelta(hours=max(0, int(index)) * max(1, int(interval_hours or 4)))
+        return target_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def build_auth_url(self, redirect_uri: str, state: str = "yt_connect") -> str:
         cfg = self._load_config()

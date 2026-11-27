@@ -333,6 +333,7 @@ class YouTubeSettingsRequest(BaseModel):
     made_for_kids: bool = False
     upload_thumbnail: bool = True
     schedule_enabled: bool = False
+    schedule_start_at: str = ""
     schedule_interval_hours: int = 4
     extra_tags: str = ""
 
@@ -457,6 +458,8 @@ async def upload_clip_to_youtube(req: YouTubeManualUploadRequest):
                     m = json.load(mf)
                 m["youtube_video_id"] = res["video_id"]
                 m["youtube_url"] = res["shorts_url"]
+                if res.get("publish_at"):
+                    m["youtube_publish_at"] = res["publish_at"]
                 with open(req.meta_path, "w", encoding="utf-8") as mf:
                     json.dump(m, mf, indent=2, ensure_ascii=False)
             except Exception:
@@ -466,3 +469,52 @@ async def upload_clip_to_youtube(req: YouTubeManualUploadRequest):
     except Exception as e:
         logger.exception("Manual YouTube upload failed")
         raise HTTPException(status_code=400, detail=str(e))
+
+class YouTubeBatchScheduleRequest(BaseModel):
+    start_at_utc: str = ""
+    interval_hours: int = 4
+
+@app.post("/api/youtube/schedule-batch")
+async def schedule_all_ready_shorts(req: YouTubeBatchScheduleRequest):
+    """Schedule all un-uploaded ready Shorts in outputs/ sequentially on YouTube."""
+    if not yt_uploader.is_connected():
+        raise HTTPException(status_code=400, detail="YouTube channel is not connected.")
+
+    clips_resp = await list_uploadable_clips()
+    pending = [c for c in clips_resp["clips"] if not c.get("youtube_url")]
+    if not pending:
+        return {"scheduled_count": 0, "results": [], "message": "No un-uploaded Shorts found."}
+
+    # Schedule oldest-to-newest (or Part 1 -> Part N)
+    pending.reverse()
+    results = []
+    for idx, c in enumerate(pending):
+        publish_at = yt_uploader.compute_publish_at(
+            index=idx,
+            start_at_utc=req.start_at_utc,
+            interval_hours=req.interval_hours
+        )
+        res = yt_uploader.upload_short(
+            video_path=c["absolute_video_path"],
+            title=c["title"],
+            description=c.get("description", ""),
+            tags=c.get("tags", []),
+            category_id=c.get("youtube_category_id", "20"),
+            publish_at=publish_at,
+            thumbnail_path=c.get("absolute_thumbnail_path"),
+        )
+        meta_p = c.get("meta_path")
+        if meta_p and os.path.exists(meta_p):
+            try:
+                with open(meta_p, "r", encoding="utf-8") as mf:
+                    m = json.load(mf)
+                m["youtube_video_id"] = res["video_id"]
+                m["youtube_url"] = res["shorts_url"]
+                m["youtube_publish_at"] = publish_at
+                with open(meta_p, "w", encoding="utf-8") as mf:
+                    json.dump(m, mf, indent=2, ensure_ascii=False)
+            except Exception:
+                pass
+        results.append(res)
+
+    return {"scheduled_count": len(results), "results": results}
