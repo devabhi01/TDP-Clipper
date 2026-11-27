@@ -66,23 +66,23 @@ class VideoProcessor:
 
         filter_complex = []
 
-        # Auto-detect facecam mode
-        if mode in ["auto_split_facecam", "facecam_top_left", "facecam_top_right"]:
-            face_info = self.face_detector.detect_facecam(video_path, start_time, duration)
+        # Auto-detect facecam mode (or explicit corner fallback)
+        if mode in ["auto_split_facecam", "facecam_top_left", "facecam_top_right", "facecam_bottom_left", "facecam_bottom_right"]:
+            face_info = self.face_detector.detect_facecam(video_path, start_time, duration, hint_mode=mode)
 
             if face_info.get("detected"):
                 fc_x = face_info["crop_x"]
                 fc_y = face_info["crop_y"]
                 fc_w = face_info["crop_w"]
                 fc_h = face_info["crop_h"]
-                logger.info(f"Applying auto-detected facecam at {face_info.get('position')}: x={fc_x}, y={fc_y}, w={fc_w}, h={fc_h}")
+                logger.info(f"Applying facecam at {face_info.get('position')}: x={fc_x}, y={fc_y}, w={fc_w}, h={fc_h}")
 
-                # Top: Auto-detected facecam scaled to 1080x960
-                # Bottom: Gameplay center scaled to 1080x960
+                # Top: Facecam scaled cleanly to 1080x960 with Lanczos
+                # Bottom: Gameplay center scaled to 1080x960 with Lanczos
                 # vstack + stylish divider line
                 filter_complex.append(
-                    f"[0:v]crop={fc_w}:{fc_h}:{fc_x}:{fc_y},scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960[facecam];"
-                    f"[0:v]crop=iw*0.80:ih:iw*0.10:0,scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960[gameplay];"
+                    f"[0:v]crop={fc_w}:{fc_h}:{fc_x}:{fc_y},scale=1080:960:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:960[facecam];"
+                    f"[0:v]crop=iw*0.80:ih:iw*0.10:0,scale=1080:960:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:960[gameplay];"
                     f"[facecam][gameplay]vstack[stacked];"
                     f"[stacked]drawbox=y=956:h=8:color=0x6366f1@0.9:t=fill[base]"
                 )
