@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YouTube Auto-Upload Configuration | Viral Shorts Engine</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="header">
+            <div class="logo-group">
+                <span class="badge-glow">YOUTUBE DATA API v3 &bull; OAUTH 2.0</span>
+                <h1>📤 YouTube Auto-Upload Configuration</h1>
+                <p class="subtitle">Connect your YouTube channel, configure privacy &amp; schedule rules, and automate Shorts publishing</p>
+            </div>
+            <div class="status-pill" style="display: flex; align-items: center; gap: 12px;">
+                <a href="/" class="btn-start-fresh" style="text-decoration: none; padding: 9px 16px;">
+                    &larr; Back to Clipping Studio
+                </a>
+                <span id="headerConnBadge" style="font-size: 0.85rem; font-weight: 700; color: #94a3b8;">Checking...</span>
+            </div>
+        </header>
+
+        <!-- Alert Banner -->
+        <div id="ytAlert" class="hidden" style="margin-bottom: 20px; padding: 14px 18px; border-radius: 10px; font-size: 0.92rem; font-weight: 600;"></div>
+
+        <!-- Main Grid -->
+        <main class="main-grid">
+            <!-- Left: OAuth Credentials & Channel Connection -->
+            <section class="card input-card">
+                <h2>🔐 1. Google OAuth 2.0 Credentials</h2>
+
+                <!-- Channel Status Card -->
+                <div id="channelCard" style="background: #0f131f; border: 1px solid #23293e; border-radius: 10px; padding: 16px; margin-bottom: 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+                    <div style="display: flex; align-items: center; gap: 12px;">
+                        <img id="channelAvatar" src="" alt="" style="width: 48px; height: 48px; border-radius: 50%; object-fit: cover; display: none; border: 2px solid #6366f1;">
+                        <div>
+                            <div id="channelTitle" style="font-weight: 700; font-size: 1rem; color: #f8fafc;">Not Connected</div>
+                            <div id="channelMeta" style="font-size: 0.84rem; color: #94a3b8;">Save your Google OAuth credentials below and click Connect Channel</div>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 8px;">
+                        <button type="button" id="testConnBtn" class="btn-start-fresh hidden" style="padding: 8px 12px; font-size: 0.82rem;">✓ Test</button>
+                        <button type="button" id="disconnectBtn" class="btn-stop hidden" style="padding: 8px 12px; font-size: 0.82rem;">Disconnect</button>
+                    </div>
+                </div>
+
+                <!-- Step-by-Step Guide -->
+                <details style="background: rgba(99, 102, 241, 0.08); border: 1px solid rgba(99, 102, 241, 0.3); border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; font-size: 0.86rem; color: #cbd5e1;">
+                    <summary style="cursor: pointer; font-weight: 700; color: #a5b4fc;">📖 How to get Google OAuth Credentials (2-min setup)</summary>
+                    <ol style="margin: 10px 0 6px 18px; line-height: 1.7;">
+                        <li>Open <strong>Google Cloud Console</strong> &rarr; Create/Select a project &rarr; Enable <strong>YouTube Data API v3</strong>.</li>
+                        <li>Go to <strong>APIs &amp; Services &rarr; OAuth consent screen</strong> &rarr; Choose <em>External</em> &rarr; Add your YouTube email under <strong>Test users</strong>.</li>
+                        <li>Go to <strong>Credentials &rarr; Create Credentials &rarr; OAuth client ID</strong> &rarr; Application type: <strong>Web application</strong>.</li>
+                        <li>Add this exact <strong>Authorized redirect URI</strong>:
+                            <div style="display: flex; gap: 8px; align-items: center; margin-top: 4px;">
+                                <code id="redirectUriBox" style="background: #0b0d13; padding: 4px 8px; border-radius: 4px; color: #38bdf8; user-select: all;">http://localhost:8000/api/youtube/oauth/callback</code>
+                                <button type="button" class="btn-copy" onclick="copyRedirectUri(this)">Copy</button>
+                            </div>
+                        </li>
+                        <li>Paste the downloaded <code>client_secret.json</code> below (or enter Client ID &amp; Secret) and click <strong>Save &amp; Connect YouTube Channel</strong>.</li>
+                    </ol>
+                </details>
+
+                <form id="credentialsForm">
+                    <div class="form-group">
+                        <label for="client_secret_file">Upload <code>client_secret.json</code> (Recommended)</label>
+                        <input type="file" id="client_secret_file" accept=".json,application/json" style="padding: 8px;">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="client_id">Or Enter OAuth Client ID</label>
+                        <input type="text" id="client_id" placeholder="1234567890-xxxx.apps.googleusercontent.com" autocomplete="off">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="client_secret">OAuth Client Secret</label>
+                        <input type="password" id="client_secret" placeholder="GOCSPX-..." autocomplete="off">
+                    </div>
+
+                    <div style="display: flex; gap: 10px; margin-top: 12px;">
+                        <button type="submit" id="saveCredsBtn" class="btn-start-fresh" style="flex: 1;">
+                            💾 Save Credentials
+                        </button>
+                        <button type="button" id="connectYtBtn" class="btn-primary" style="flex: 2; margin-top: 0;">
+                            🔗 Connect YouTube Channel
+                        </button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- Right: Automation & Publishing Settings -->
+            <section class="card monitor-card">
+                <h2>⚙️ 2. Auto-Upload &amp; Publishing Settings</h2>
+                <form id="settingsForm">
+                    <div class="form-group checkbox-group" style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; padding: 12px 14px;">
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="auto_upload" name="auto_upload">
+                            <span class="slider"></span>
+                        </label>
+                        <span class="toggle-label" style="font-size: 0.92rem; font-weight: 600; color: #d1fae5;">
+                            🚀 Auto-Upload Shorts to YouTube immediately after clipping finishes
+                        </span>
+                    </div>
+
+                    <div class="form-row" style="margin-top: 10px;">
+                        <div class="form-group col">
+                            <label for="privacy_status">Default Visibility</label>
+                            <select id="privacy_status">
+                                <option value="private" selected>🔒 Private (Safe for Review)</option>
+                                <option value="unlisted">🔗 Unlisted</option>
+                                <option value="public">🌍 Public (Immediate Publish)</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group col">
+                            <label for="category_id">YouTube Category</label>
+                            <select id="category_id">
+                                <option value="auto" selected>🤖 Auto-Detect (Gaming / Podcast)</option>
+                                <option value="20">🎮 Gaming (20)</option>
+                                <option value="22">🎙️ People &amp; Blogs / Podcast (22)</option>
+                                <option value="24">🎬 Entertainment (24)</option>
+                                <option value="28">💻 Science &amp; Tech (28)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-group" style="background: rgba(99, 102, 241, 0.08); border: 1px solid rgba(99, 102, 241, 0.28); border-radius: 8px; padding: 12px 14px;">
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <input type="checkbox" id="schedule_enabled" style="width: 17px; height: 17px; accent-color: #6366f1; cursor: pointer;">
+                            <label for="schedule_enabled" style="margin-bottom: 0; cursor: pointer; font-weight: 600; color: #e0e7ff;">
+                                🗓️ Staggered Auto-Schedule (Space out multiple Shorts)
+                            </label>
+                        </div>
+                        <div id="scheduleOptions" style="display: none; margin-top: 10px;">
+                            <label for="schedule_interval_hours" style="font-size: 0.85rem; color: #a5b4fc;">Publish Interval Between Shorts (Hours)</label>
+                            <select id="schedule_interval_hours" style="margin-top: 4px;">
+                                <option value="2">Every 2 Hours</option>
+                                <option value="4" selected>Every 4 Hours (Recommended)</option>
+                                <option value="6">Every 6 Hours</option>
+                                <option value="12">Every 12 Hours</option>
+                                <option value="24">Once Daily (24 Hours)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group col checkbox-group" style="padding: 6px 0;">
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="upload_thumbnail" checked>
+                                <span class="slider"></span>
+                            </label>
+                            <span class="toggle-label" style="font-size: 0.86rem; color: #cbd5e1;">
+                                🖼️ Auto-set generated Thumbnail
+                            </span>
+                        </div>
+
+                        <div class="form-group col checkbox-group" style="padding: 6px 0;">
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="made_for_kids">
+                                <span class="slider"></span>
+                            </label>
+                            <span class="toggle-label" style="font-size: 0.86rem; color: #cbd5e1;">
+                                🧒 Made for Kids
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="extra_tags">Always Append Channel Tags (comma-separated)</label>
+                        <input type="text" id="extra_tags" placeholder="GTA 6, Gaming Shorts, MyChannelName" autocomplete="off">
+                    </div>
+
+                    <button type="submit" id="saveSettingsBtn" class="btn-primary">
+                        <span>💾</span>
+                        <span>Save Automation Settings</span>
+                    </button>
+                </form>
+            </section>
+        </main>
+
+        <!-- Bottom: Ready-to-Upload Shorts & Upload History -->
+        <section class="results-section" style="margin-top: 24px;">
+            <div class="results-header">
+                <h2>🎬 3. Ready Shorts &amp; 1-Click YouTube Upload</h2>
+                <button type="button" id="refreshClipsBtn" class="btn-start-fresh" style="padding: 7px 14px; font-size: 0.84rem;">🔄 Refresh</button>
+            </div>
+            <div id="readyClipsGrid" class="shorts-grid" style="margin-bottom: 28px;">
+                <div class="empty-results"><p>Loading generated Shorts...</p></div>
+            </div>
+
+            <div class="results-header">
+                <h2>📜 4. Recent YouTube Upload History</h2>
+                <span id="historyCount" class="badge">0 Uploaded</span>
+            </div>
+            <div id="historyList" style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px;">
+                <div class="empty-results"><p>No uploads yet.</p></div>
+            </div>
+        </section>
+    </div>
+
+    <script src="/static/js/youtube.js"></script>
+</body>
+</html>

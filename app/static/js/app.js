@@ -38,6 +38,26 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
+    // Load saved YouTube Auto-Upload status & sync header badge
+    const autoUploadCheck = document.getElementById("auto_upload");
+    const ytNavLabel = document.getElementById("ytNavLabel");
+    fetch("/api/youtube/config")
+        .then(r => r.json())
+        .then(cfg => {
+            if (autoUploadCheck && cfg.settings) {
+                autoUploadCheck.checked = Boolean(cfg.settings.auto_upload);
+            }
+            if (ytNavLabel && cfg.connected && cfg.channel) {
+                ytNavLabel.textContent = `YouTube: ${cfg.channel.title}`;
+                const navBtn = document.getElementById("ytNavBtn");
+                if (navBtn) {
+                    navBtn.style.borderColor = "rgba(16, 185, 129, 0.5)";
+                    navBtn.style.color = "#6ee7b7";
+                }
+            }
+        })
+        .catch(() => {});
+
     const seriesCheck = document.getElementById("series_mode");
     const seriesContainer = document.getElementById("seriesTitleContainer");
     if (seriesCheck && seriesContainer) {
@@ -72,6 +92,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const use_live_chat = liveChatEl ? liveChatEl.checked : true;
         const thumbStyleEl = document.getElementById("thumbnail_style");
         const thumbnail_style = thumbStyleEl ? thumbStyleEl.value : "auto";
+        const autoUploadEl = document.getElementById("auto_upload");
+        const auto_upload = autoUploadEl ? autoUploadEl.checked : null;
 
         if (!url) return;
 
@@ -113,7 +135,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     custom_prompt: custom_prompt || null,
                     live_capture_seconds,
                     use_live_chat,
-                    thumbnail_style
+                    thumbnail_style,
+                    auto_upload
                 })
             });
 
@@ -456,8 +479,49 @@ document.addEventListener("DOMContentLoaded", () => {
                     <a href="/api/download/${s.filename}" class="btn-download" download>
                         📥 Download High Quality Short (1080x1920)
                     </a>
+
+                    ${s.youtube_url ? `
+                    <a href="${s.youtube_url}" target="_blank" class="btn-primary" style="margin-top: 8px; text-decoration: none; background: linear-gradient(135deg, #10b981 0%, #059669 100%);">
+                        ✅ Uploaded on YouTube (${s.youtube_privacy || 'private'})
+                    </a>
+                    ` : `
+                    <button type="button" class="btn-primary yt-card-upload-btn" style="margin-top: 8px; background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);">
+                        📤 Upload to YouTube
+                    </button>
+                    `}
                 </div>
             `;
+
+            const ytBtn = card.querySelector(".yt-card-upload-btn");
+            if (ytBtn) {
+                ytBtn.addEventListener("click", async () => {
+                    ytBtn.disabled = true;
+                    ytBtn.textContent = "⏳ Uploading to YouTube...";
+                    try {
+                        const upResp = await fetch("/api/youtube/upload-clip", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                video_path: s.file_path || s.filename,
+                                title: s.title,
+                                description: s.description || "",
+                                tags: s.tags || [],
+                                category_id: s.youtube_category_id || "20",
+                                thumbnail_path: s.absolute_thumbnail_path || null,
+                                meta_path: s.absolute_metadata_path || null,
+                            }),
+                        });
+                        const upData = await upResp.json();
+                        if (!upResp.ok) throw new Error(upData.detail || "Upload failed");
+                        ytBtn.outerHTML = `<a href="${upData.shorts_url}" target="_blank" class="btn-primary" style="margin-top: 8px; text-decoration: none; background: linear-gradient(135deg, #10b981 0%, #059669 100%);">✅ Uploaded: ${upData.shorts_url}</a>`;
+                    } catch (err) {
+                        ytBtn.disabled = false;
+                        ytBtn.textContent = "❌ Upload Failed (Configure /youtube)";
+                        alert("YouTube Upload Error: " + err.message + "\n\nOpen /youtube to connect your channel first.");
+                    }
+                });
+            }
+
             shortsGrid.prepend(card);
         });
 

@@ -18,9 +18,15 @@
                 <h1>⚡ Viral Shorts Video Engine</h1>
                 <p class="subtitle">Auto-detect viral moments, smart 9:16 framing, animated captions & high-res export</p>
             </div>
-            <div class="header-status">
-                <span class="status-dot"></span>
-                <span class="status-text">Docker Core Online</span>
+            <div class="header-status" style="display: flex; align-items: center; gap: 14px;">
+                <a href="/youtube" id="ytNavBtn" class="btn-start-fresh" style="text-decoration: none; padding: 8px 14px; font-size: 0.85rem; border-color: rgba(239, 68, 68, 0.45); color: #fca5a5;">
+                    <span>📤</span>
+                    <span id="ytNavLabel">YouTube Auto-Upload</span>
+                </a>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <span class="status-dot"></span>
+                    <span class="status-text">Docker Core Online</span>
+                </div>
             </div>
         </header>
 
@@ -204,13 +210,23 @@
                         <span class="helper-text">Gemini AI analyzes full transcripts to pick peak viral moments and writes viral titles, descriptions & hashtags.</span>
                     </div>
 
-                    <div class="form-group checkbox-group" style="padding: 6px 0 10px 0;">
+                    <div class="form-group checkbox-group" style="padding: 6px 0 6px 0;">
                         <label class="toggle-switch">
                             <input type="checkbox" id="delete_source" name="delete_source" checked>
                             <span class="slider"></span>
                         </label>
                         <span class="toggle-label" style="font-size: 0.88rem; color: #cbd5e1;">
                             🧹 Auto-delete source video after clipping (frees up storage automatically)
+                        </span>
+                    </div>
+
+                    <div class="form-group checkbox-group" style="padding: 4px 0 10px 0;">
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="auto_upload" name="auto_upload">
+                            <span class="slider"></span>
+                        </label>
+                        <span class="toggle-label" style="font-size: 0.88rem; color: #cbd5e1;">
+                            📤 Auto-upload generated Shorts to YouTube (<a href="/youtube" style="color: #818cf8; text-decoration: underline;">Configure Channel</a>)
                         </span>
                     </div>
 

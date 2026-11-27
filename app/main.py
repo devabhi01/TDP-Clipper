@@ -3,13 +3,14 @@ import json
 import uuid
 import threading
 import logging
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from fastapi import FastAPI, Request, BackgroundTasks, Form, HTTPException
-from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from .engine.pipeline import VideoEnginePipeline, JobCancelledException
+from .engine.youtube_uploader import YouTubeUploader
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("video_engine.server")
@@ -66,6 +67,7 @@ os.makedirs(TASKS_DIR, exist_ok=True)
 tasks: Dict[str, Dict[str, Any]] = {}
 _pipelines: Dict[str, VideoEnginePipeline] = {}
 _job_controllers: Dict[str, JobController] = {}
+yt_uploader = YouTubeUploader(storage_dir=os.path.join(OUTPUTS_DIR, ".youtube"))
 
 def save_task(task_id: str, data: Dict[str, Any]):
     tasks[task_id] = data
@@ -118,6 +120,7 @@ class ClipRequest(BaseModel):
     live_capture_seconds: int = 180
     use_live_chat: bool = True
     thumbnail_style: str = "auto"
+    auto_upload: Optional[bool] = None
 
 def run_job(
     task_id: str,
@@ -136,7 +139,8 @@ def run_job(
     custom_prompt: Optional[str] = None,
     live_capture_seconds: int = 180,
     use_live_chat: bool = True,
-    thumbnail_style: str = "auto"
+    thumbnail_style: str = "auto",
+    auto_upload: Optional[bool] = None
 ):
     cur_task = get_task(task_id) or {"id": task_id, "url": url}
     cur_task["status"] = "processing"
@@ -171,6 +175,7 @@ def run_job(
             live_capture_seconds=live_capture_seconds,
             use_live_chat=use_live_chat,
             thumbnail_style=thumbnail_style,
+            auto_upload=auto_upload,
             progress_cb=on_progress,
             controller=controller
         )
@@ -246,7 +251,8 @@ async def create_clips(req: ClipRequest, background_tasks: BackgroundTasks):
         req.custom_prompt,
         req.live_capture_seconds,
         req.use_live_chat,
-        req.thumbnail_style
+        req.thumbnail_style,
+        req.auto_upload
     )
     return {"task_id": task_id}
 
@@ -305,3 +311,158 @@ async def download_file(filename: str):
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(path, media_type="video/mp4", filename=os.path.basename(path))
+
+
+# ==============================================================================
+# YouTube Auto-Upload Configuration & OAuth 2.0 Routes
+# ==============================================================================
+
+def _build_redirect_uri(request: Request) -> str:
+    base = str(request.base_url).rstrip("/")
+    return f"{base}/api/youtube/oauth/callback"
+
+class YouTubeCredentialsRequest(BaseModel):
+    client_id: Optional[str] = None
+    client_secret: Optional[str] = None
+    client_secret_json: Optional[str] = None
+
+class YouTubeSettingsRequest(BaseModel):
+    auto_upload: bool = False
+    privacy_status: str = "private"
+    category_id: str = "auto"
+    made_for_kids: bool = False
+    upload_thumbnail: bool = True
+    schedule_enabled: bool = False
+    schedule_interval_hours: int = 4
+    extra_tags: str = ""
+
+class YouTubeManualUploadRequest(BaseModel):
+    video_path: str
+    title: str
+    description: str = ""
+    tags: Optional[List[str]] = None
+    category_id: Optional[str] = None
+    privacy_status: Optional[str] = None
+    publish_at: Optional[str] = None
+    thumbnail_path: Optional[str] = None
+    meta_path: Optional[str] = None
+
+@app.get("/youtube", response_class=HTMLResponse)
+async def youtube_config_page(request: Request):
+    return templates.TemplateResponse(request=request, name="youtube.html", context={})
+
+@app.get("/api/youtube/config")
+async def get_youtube_config(request: Request):
+    return yt_uploader.get_public_status(redirect_uri=_build_redirect_uri(request))
+
+@app.post("/api/youtube/credentials")
+async def save_youtube_credentials(req: YouTubeCredentialsRequest):
+    try:
+        res = yt_uploader.save_credentials(
+            client_id=req.client_id,
+            client_secret=req.client_secret,
+            client_secret_json=req.client_secret_json,
+        )
+        return {"status": "saved", **res}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/api/youtube/settings")
+async def save_youtube_settings(req: YouTubeSettingsRequest):
+    settings = yt_uploader.save_settings(req.model_dump())
+    return {"status": "saved", "settings": settings}
+
+@app.get("/api/youtube/oauth/start")
+async def youtube_oauth_start(request: Request):
+    try:
+        auth_url = yt_uploader.build_auth_url(redirect_uri=_build_redirect_uri(request))
+        return {"auth_url": auth_url}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/api/youtube/oauth/callback")
+async def youtube_oauth_callback(request: Request, code: Optional[str] = None, error: Optional[str] = None):
+    if error:
+        return RedirectResponse(url=f"/youtube?error={error}")
+    if not code:
+        return RedirectResponse(url="/youtube?error=missing_oauth_code")
+    try:
+        yt_uploader.exchange_code(code=code, redirect_uri=_build_redirect_uri(request))
+        return RedirectResponse(url="/youtube?connected=1")
+    except Exception as e:
+        logger.exception("YouTube OAuth callback error")
+        import urllib.parse
+        return RedirectResponse(url=f"/youtube?error={urllib.parse.quote(str(e))}")
+
+@app.post("/api/youtube/disconnect")
+async def youtube_disconnect():
+    yt_uploader.disconnect()
+    return {"status": "disconnected"}
+
+@app.post("/api/youtube/test")
+async def youtube_test_connection():
+    try:
+        ch = yt_uploader.fetch_channel_info()
+        return {"status": "ok", "channel": ch}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/api/youtube/clips")
+async def list_uploadable_clips():
+    """List all generated Shorts with metadata from outputs/ ready for 1-click YouTube upload."""
+    clips = []
+    if os.path.exists(OUTPUTS_DIR):
+        for root, _, files in os.walk(OUTPUTS_DIR):
+            for f in sorted(files):
+                if f.endswith("_meta.json"):
+                    meta_p = os.path.join(root, f)
+                    try:
+                        with open(meta_p, "r", encoding="utf-8") as mf:
+                            m = json.load(mf)
+                        v_path = m.get("absolute_video_path")
+                        if v_path and os.path.exists(v_path):
+                            m["meta_path"] = meta_p
+                            clips.append(m)
+                    except Exception:
+                        pass
+    clips.sort(key=lambda x: os.path.getmtime(x["absolute_video_path"]), reverse=True)
+    return {"clips": clips[:30]}
+
+@app.post("/api/youtube/upload-clip")
+async def upload_clip_to_youtube(req: YouTubeManualUploadRequest):
+    try:
+        # Resolve relative paths against OUTPUTS_DIR if needed
+        v_path = req.video_path
+        if not os.path.isabs(v_path):
+            v_path = os.path.join(OUTPUTS_DIR, v_path.lstrip("/"))
+        t_path = req.thumbnail_path
+        if t_path and not os.path.isabs(t_path):
+            t_path = os.path.join(OUTPUTS_DIR, t_path.lstrip("/"))
+
+        res = yt_uploader.upload_short(
+            video_path=v_path,
+            title=req.title,
+            description=req.description,
+            tags=req.tags,
+            category_id=req.category_id,
+            privacy_status=req.privacy_status,
+            publish_at=req.publish_at,
+            thumbnail_path=t_path,
+        )
+
+        # Persist youtube_url back into _meta.json if provided
+        if req.meta_path and os.path.exists(req.meta_path):
+            try:
+                with open(req.meta_path, "r", encoding="utf-8") as mf:
+                    m = json.load(mf)
+                m["youtube_video_id"] = res["video_id"]
+                m["youtube_url"] = res["shorts_url"]
+                with open(req.meta_path, "w", encoding="utf-8") as mf:
+                    json.dump(m, mf, indent=2, ensure_ascii=False)
+            except Exception:
+                pass
+
+        return res
+    except Exception as e:
+        logger.exception("Manual YouTube upload failed")
+        raise HTTPException(status_code=400, detail=str(e))

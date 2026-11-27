@@ -12,6 +12,7 @@ from .video_processor import VideoProcessor
 from .gemini_ai import GeminiViralAnalyzer
 from .thumbnail_gen import ThumbnailGenerator
 from .live_chat_analyzer import LiveChatAnalyzer
+from .youtube_uploader import YouTubeUploader
 
 logger = logging.getLogger("video_engine.pipeline")
 
@@ -39,6 +40,7 @@ class VideoEnginePipeline:
         self.video_processor = VideoProcessor(output_dir=outputs_dir)
         self.thumbnail_gen = ThumbnailGenerator(output_dir=outputs_dir)
         self.live_chat_analyzer = LiveChatAnalyzer()
+        self.youtube_uploader = YouTubeUploader(storage_dir=os.path.join(outputs_dir, ".youtube"))
 
     def process_youtube_video(
         self,
@@ -58,6 +60,7 @@ class VideoEnginePipeline:
         live_capture_seconds: int = 180,
         use_live_chat: bool = True,
         thumbnail_style: str = "auto",
+        auto_upload: Optional[bool] = None,
         controller: Optional[Any] = None
     ) -> Dict[str, Any]:
         """
@@ -525,11 +528,47 @@ class VideoEnginePipeline:
                 "video_url": meta_data["video_url"],
                 "thumbnail_url": meta_data["thumbnail_url"],
                 "thumbnail_file": meta_data["thumbnail_file"],
-                "metadata_file": f"metadata/{clip_base}_meta.json"
+                "absolute_thumbnail_path": meta_data["absolute_thumbnail_path"],
+                "metadata_file": f"metadata/{clip_base}_meta.json",
+                "absolute_metadata_path": os.path.abspath(meta_file)
             })
 
-        # Save Master Agent Manifest JSON
+        # 5b. Optional Automated YouTube Upload
         import datetime
+        yt_settings = self.youtube_uploader.get_settings()
+        should_auto_upload = yt_settings.get("auto_upload", False) if auto_upload is None else bool(auto_upload)
+        if should_auto_upload:
+            if not self.youtube_uploader.is_connected():
+                logger.warning("YouTube Auto-Upload enabled, but no YouTube channel is connected. Skipping upload.")
+            else:
+                sched_enabled = bool(yt_settings.get("schedule_enabled", False))
+                sched_hours = int(yt_settings.get("schedule_interval_hours", 4))
+                for u_idx, s in enumerate(rendered_shorts):
+                    check_cancel()
+                    update(94.0 + (u_idx / max(1, len(rendered_shorts))) * 4.0, f"Uploading Short #{u_idx+1}/{len(rendered_shorts)} to YouTube...")
+                    publish_at = None
+                    if sched_enabled:
+                        target_dt = datetime.datetime.utcnow() + datetime.timedelta(minutes=15) + datetime.timedelta(hours=u_idx * sched_hours)
+                        publish_at = target_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+                    try:
+                        up_res = self.youtube_uploader.upload_short(
+                            video_path=s["file_path"],
+                            title=s["title"],
+                            description=s["description"],
+                            tags=s.get("tags", []),
+                            category_id=s.get("youtube_category_id", "20"),
+                            publish_at=publish_at,
+                            thumbnail_path=s.get("absolute_thumbnail_path")
+                        )
+                        s["youtube_video_id"] = up_res["video_id"]
+                        s["youtube_url"] = up_res["shorts_url"]
+                        s["youtube_privacy"] = up_res["privacy_status"]
+                        s["youtube_publish_at"] = publish_at
+                    except Exception as ue:
+                        logger.error(f"Auto-upload failed for Short #{u_idx+1}: {ue}")
+                        s["youtube_upload_error"] = str(ue)
+
+        # Save Master Agent Manifest JSON
         manifest_data = {
             "agent_ready": True,
             "video_id": video_id,
