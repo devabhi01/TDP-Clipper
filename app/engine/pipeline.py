@@ -1,0 +1,417 @@
+import os
+import time
+import json
+import logging
+from typing import Dict, Any, List, Optional, Callable
+from .downloader import YouTubeDownloader, sanitize_filename
+from .audio_analyzer import AudioAnalyzer
+from .transcriber import Transcriber
+from .viral_finder import ViralClipFinder
+from .subtitle_gen import SubtitleGenerator
+from .video_processor import VideoProcessor
+from .gemini_ai import GeminiViralAnalyzer
+from .thumbnail_gen import ThumbnailGenerator
+
+logger = logging.getLogger("video_engine.pipeline")
+
+class JobCancelledException(Exception):
+    """Raised when video generation is stopped by the user."""
+    pass
+
+class VideoEnginePipeline:
+    def __init__(
+        self,
+        downloads_dir: str = "downloads",
+        outputs_dir: str = "outputs",
+        whisper_model: str = "base"
+    ):
+        self.downloads_dir = downloads_dir
+        self.outputs_dir = outputs_dir
+        os.makedirs(downloads_dir, exist_ok=True)
+        os.makedirs(outputs_dir, exist_ok=True)
+
+        self.downloader = YouTubeDownloader(download_dir=downloads_dir)
+        self.audio_analyzer = AudioAnalyzer()
+        self.transcriber = Transcriber(model_size=whisper_model)
+        self.viral_finder = ViralClipFinder(min_duration=25.0, max_duration=60.0)
+        self.subtitle_gen = SubtitleGenerator()
+        self.video_processor = VideoProcessor(output_dir=outputs_dir)
+        self.thumbnail_gen = ThumbnailGenerator(output_dir=outputs_dir)
+
+    def process_youtube_video(
+        self,
+        url: str,
+        num_shorts: int = 3,
+        framing_mode: str = "blur_background",
+        burn_captions: bool = True,
+        gemini_api_key: Optional[str] = None,
+        progress_cb: Optional[Callable[[float, str], None]] = None,
+        video_quality: str = "1080p",
+        series_mode: bool = False,
+        series_title: Optional[str] = None,
+        caption_position: str = "near_facecam",
+        delete_source: bool = True,
+        full_video_series: bool = False,
+        controller: Optional[Any] = None
+    ) -> Dict[str, Any]:
+        """
+        Full automated pipeline with optional Gemini AI:
+        1. Download YouTube video in chosen quality (1080p, 720p, 4k, best)
+        2. Audio energy dynamics + Whisper speech transcription with word timings
+        3. Viral detection (Gemini AI or Excitement Heuristics) with Series / Multi-Part support
+        4. Generate click-worthy Title, Description, Hashtags, and high-res Thumbnail
+        5. Cut, style with facecam-aligned animated subtitles, and export 1080x1920 60fps Shorts
+        6. Organize into an Agent-ready directory structure with manifest.json
+        7. Delete downloaded source video to conserve storage
+        """
+        def check_cancel():
+            if controller and controller.is_cancelled():
+                raise JobCancelledException("Video generation stopped by user.")
+
+        def update(pct: float, msg: str):
+            check_cancel()
+            logger.info(f"[{pct:.1f}%] {msg}")
+            if progress_cb:
+                progress_cb(pct, msg)
+
+        check_cancel()
+
+        # 1. Download
+        update(5.0, f"Downloading YouTube video in {video_quality} quality...")
+        dl_res = self.downloader.download(
+            url, 
+            quality=video_quality, 
+            progress_callback=lambda p, m: update(5.0 + (p * 0.25), m),
+            cancel_check=controller.is_cancelled if controller else None
+        )
+        check_cancel()
+        video_path = dl_res["file_path"]
+        video_id = dl_res["video_id"]
+        title = dl_res["title"]
+        duration = dl_res["duration"]
+
+        effective_series_title = series_title.strip() if series_title and series_title.strip() else title[:25].strip()
+
+        # Structured, agent-ready output directory
+        clean_slug = sanitize_filename(title).replace(" ", "_").lower()[:32].strip("_")
+        job_dir_name = f"{video_id}_{clean_slug}"
+        job_dir = os.path.join(self.outputs_dir, job_dir_name)
+        
+        shorts_dir = os.path.join(job_dir, "shorts")
+        thumbs_dir = os.path.join(job_dir, "thumbnails")
+        meta_dir = os.path.join(job_dir, "metadata")
+        captions_dir = os.path.join(job_dir, "captions")
+
+        os.makedirs(shorts_dir, exist_ok=True)
+        os.makedirs(thumbs_dir, exist_ok=True)
+        os.makedirs(meta_dir, exist_ok=True)
+        os.makedirs(captions_dir, exist_ok=True)
+
+        # 2. Extract audio & energy curve
+        update(32.0, "Extracting audio and analyzing volume/excitement dynamics...")
+        audio_wav = os.path.join(self.downloads_dir, f"{video_id}_audio.wav")
+        self.audio_analyzer.extract_audio(video_path, audio_wav)
+        times, energy_curve = self.audio_analyzer.analyze_energy_curve(audio_wav)
+
+        # 3 & 4. Speech Transcription & Viral Clip Detection
+        gemini = GeminiViralAnalyzer(api_key=gemini_api_key)
+        clips = []
+        segments = []
+
+        is_all_clips = (num_shorts is None or num_shorts <= 0 or num_shorts >= 999)
+        effective_num = -1 if is_all_clips else num_shorts
+
+        if full_video_series:
+            # Full Video in Series: partition the entire video sequentially from 0:00 to end
+            series_mode = True
+            update(40.0, f"Partitioning entire {int(duration//60)}m video into sequential episodic Series (Part 1 to End)...")
+            clips = self.viral_finder.partition_full_video_series(
+                duration=duration,
+                transcription_segments=None,
+                series_title=effective_series_title,
+                max_total_parts=50
+            )
+
+            # Transcribe audio for each sequential part for animated subtitles
+            update(45.0, f"Transcribing audio for all {len(clips)} episodic series parts...")
+            for c_idx, c in enumerate(clips):
+                pct = 45.0 + (c_idx / max(1, len(clips))) * 20.0
+                start_m = int(c["start"] // 60)
+                start_s = int(c["start"] % 60)
+                update(pct, f"Transcribing Part #{c_idx+1}/{len(clips)} ({start_m}m{start_s:02d}s)...")
+                try:
+                    c_segs = self.transcriber.transcribe_range(
+                        audio_wav,
+                        start_time=c["start"],
+                        duration=c["duration"],
+                        cancel_check=controller.is_cancelled if controller else None
+                    )
+                    segments.extend(c_segs)
+                    clip_text = " ".join(s["text"] for s in c_segs if s.get("text")).strip()
+                    if clip_text:
+                        c["hook"] = clip_text[:100]
+                        clean_hook = clip_text[:40].strip()
+                        c["title"] = f"[Part {c['series_part']}] {effective_series_title}: {clean_hook}"
+                except Exception as e:
+                    logger.warning(f"Part {c_idx+1} transcription failed: {e}")
+
+        elif duration > 600.0:
+            # Long video / stream: locate action peaks first via energy curve (< 1 second)
+            clip_label = "all possible viral moments" if is_all_clips else f"top {effective_num} viral moments"
+            update(40.0, f"Scanning energy dynamics across {int(duration//60)}m stream to locate {clip_label}...")
+            candidate_clips = self.viral_finder.find_viral_moments(
+                duration=duration,
+                transcription_segments=[],
+                times=times,
+                energy_curve=energy_curve,
+                top_k=effective_num,
+                series_mode=series_mode
+            )
+
+            # Transcribe only the selected candidate moments (ultra memory-safe & fast)
+            update(45.0, f"Transcribing audio for {len(candidate_clips)} viral moments...")
+            for c_idx, c in enumerate(candidate_clips):
+                pct = 45.0 + (c_idx / max(1, len(candidate_clips))) * 17.0
+                start_m = int(c["start"] // 60)
+                start_s = int(c["start"] % 60)
+                update(pct, f"Transcribing Short #{c_idx+1}/{len(candidate_clips)} ({start_m}m{start_s:02d}s)...")
+                try:
+                    c_segs = self.transcriber.transcribe_range(
+                        audio_wav,
+                        start_time=c["start"],
+                        duration=c["duration"],
+                        cancel_check=controller.is_cancelled if controller else None
+                    )
+                    segments.extend(c_segs)
+                    clip_text = " ".join(s["text"] for s in c_segs if s.get("text")).strip()
+                    if clip_text:
+                        c["hook"] = clip_text[:100]
+                        clean_hook = clip_text[:40].strip()
+                        prefix = f"[Part {c['series_part']}] " if (series_mode and c.get('series_part')) else ""
+                        c["title"] = f"{prefix}Moment @ {start_m}m{start_s:02d}s: {clean_hook}"
+                except Exception as e:
+                    logger.warning(f"Clip transcription failed: {e}")
+
+            if gemini.is_available() and segments and not is_all_clips:
+                try:
+                    update(63.0, f"Refining clips with Google Gemini AI for viral titles & hashtags...")
+                    gemini_clips = gemini.analyze_viral_clips(
+                        video_title=title,
+                        total_duration=duration,
+                        transcription_segments=segments,
+                        num_clips=effective_num,
+                        series_mode=series_mode
+                    )
+                    if gemini_clips:
+                        clips = gemini_clips
+                except Exception as e:
+                    logger.warning(f"Gemini analysis failed: {e}")
+
+            if not clips:
+                clips = candidate_clips
+
+        else:
+            # Standard video (<= 10 mins): transcribe full audio
+            update(45.0, "Starting Faster-Whisper transcription...")
+            def on_transcribe_progress(p: float, msg: str):
+                mapped = 45.0 + (p * 0.17)
+                update(mapped, msg)
+
+            segments = self.transcriber.transcribe(
+                audio_wav, 
+                progress_cb=on_transcribe_progress,
+                cancel_check=controller.is_cancelled if controller else None
+            )
+
+            if gemini.is_available() and not is_all_clips:
+                try:
+                    update(62.0, f"Analyzing transcript with Google Gemini AI for top {effective_num} viral moments...")
+                    clips = gemini.analyze_viral_clips(
+                        video_title=title,
+                        total_duration=duration,
+                        transcription_segments=segments,
+                        num_clips=effective_num,
+                        series_mode=series_mode
+                    )
+                    logger.info(f"Gemini AI identified {len(clips)} viral clips with titles & hashtags.")
+                except Exception as e:
+                    logger.warning(f"Gemini AI analysis failed ({e}). Falling back to audio/speech heuristic.")
+
+            if not clips:
+                clip_label = "all possible moments" if is_all_clips else f"top {effective_num} moments"
+                update(65.0, f"Locating {clip_label} via audio peaks and speech density...")
+                clips = self.viral_finder.find_viral_moments(
+                    duration=duration,
+                    transcription_segments=segments,
+                    times=times,
+                    energy_curve=energy_curve,
+                    top_k=effective_num,
+                    series_mode=series_mode
+                )
+        # Add default hashtags, descriptions & thumbnail timestamps if not provided by LLM
+        for idx, c in enumerate(clips):
+            part_num = c.get("series_part", idx + 1)
+            if series_mode:
+                c["series_part"] = part_num
+                if not c["title"].startswith(f"[Part"):
+                    c["title"] = f"[Part {part_num}] {c['title']}"
+                if not c.get("description"):
+                    c["description"] = f"Part {part_num} of {effective_series_title}! Watch next part on channel. Follow for more! 👇"
+                if not c.get("hashtags"):
+                    c["hashtags"] = [f"#Part{part_num}", "#Series", "#GTA6", "#Gaming", "#Shorts", "#Viral"]
+                if "thumbnail_headline" not in c:
+                    c["thumbnail_headline"] = f"PART {part_num}: {c.get('hook', 'INSANE MOMENT')[:18].upper()}"
+            else:
+                if "description" not in c or not c["description"]:
+                    c["description"] = f"Top highlight from {title}! Check out the action. Follow for more shorts! 👇"
+                if "hashtags" not in c or not c["hashtags"]:
+                    c["hashtags"] = ["#Shorts", "#Viral", "#Gaming", "#Clip", "#Highlights"]
+                if "thumbnail_headline" not in c:
+                    c["thumbnail_headline"] = "INSANE MOMENT!"
+            if "thumbnail_timestamp" not in c:
+                c["thumbnail_timestamp"] = c["start"] + ((c["end"] - c["start"]) / 2.0)
+
+        # 5. Render Shorts & Thumbnails
+        rendered_shorts = []
+        clip_weight = 30.0 / max(1, len(clips))
+
+        for idx, clip in enumerate(clips):
+            clip_idx = idx + 1
+            part_num = clip.get("series_part") if series_mode else None
+            update(70.0 + (idx * clip_weight), f"Rendering Short #{clip_idx}/{len(clips)}: {clip['title']}")
+
+            prefix = "part" if series_mode else "short"
+            clip_base = f"{prefix}_{clip_idx:02d}"
+
+            ass_path = None
+            if burn_captions:
+                ass_file = os.path.join(captions_dir, f"{clip_base}.ass")
+                self.subtitle_gen.generate_ass(
+                    clip_start=clip["start"],
+                    clip_end=clip["end"],
+                    transcription_segments=segments,
+                    output_ass_path=ass_file,
+                    position=caption_position
+                )
+                ass_path = ass_file
+
+            output_video_file = os.path.join(shorts_dir, f"{clip_base}.mp4")
+            exported_file = self.video_processor.export_short(
+                video_path=video_path,
+                start_time=clip["start"],
+                end_time=clip["end"],
+                output_filename=output_video_file,
+                mode=framing_mode,
+                ass_subtitles_path=ass_path,
+                series_part=part_num,
+                series_title=effective_series_title if series_mode else None,
+                cancel_check=controller.is_cancelled if controller else None,
+                register_process=controller.register_process if controller else None,
+                unregister_process=controller.unregister_process if controller else None
+            )
+
+            # Generate Thumbnail
+            thumb_file = os.path.join(thumbs_dir, f"{clip_base}_thumb.jpg")
+            thumb_headline = clip.get("thumbnail_headline", "WATCH THIS!")
+            if series_mode and not thumb_headline.startswith("PART"):
+                thumb_headline = f"PART {clip_idx}: {thumb_headline}"
+            thumb_time = clip.get("thumbnail_timestamp", clip["start"] + 3.0)
+
+            try:
+                thumb_path = self.thumbnail_gen.generate_short_thumbnail(
+                    video_path=exported_file,
+                    timestamp=max(0.5, thumb_time - clip["start"]),
+                    headline=thumb_headline,
+                    output_filename=thumb_file
+                )
+            except Exception as e:
+                logger.warning(f"Thumbnail generation failed: {e}")
+                thumb_path = None
+
+            # Save metadata json for creators and agents
+            meta_file = os.path.join(meta_dir, f"{clip_base}_meta.json")
+            meta_data = {
+                "short_id": clip_idx,
+                "title": clip["title"],
+                "series_part": part_num,
+                "series_title": effective_series_title if series_mode else None,
+                "description": clip.get("description", ""),
+                "hashtags": clip.get("hashtags", []),
+                "hashtags_str": " ".join(clip.get("hashtags", [])),
+                "duration": clip["duration"],
+                "start": clip["start"],
+                "end": clip["end"],
+                "score": clip["score"],
+                "reason": clip.get("reason", ""),
+                "video_file": f"shorts/{clip_base}.mp4",
+                "video_url": f"/outputs/{job_dir_name}/shorts/{clip_base}.mp4",
+                "thumbnail_file": f"thumbnails/{clip_base}_thumb.jpg" if thumb_path else None,
+                "thumbnail_url": f"/outputs/{job_dir_name}/thumbnails/{clip_base}_thumb.jpg" if thumb_path else None,
+                "absolute_video_path": os.path.abspath(exported_file),
+                "absolute_thumbnail_path": os.path.abspath(thumb_path) if thumb_path else None
+            }
+
+            with open(meta_file, "w", encoding="utf-8") as mf:
+                json.dump(meta_data, mf, indent=2, ensure_ascii=False)
+
+            rendered_shorts.append({
+                "short_id": clip_idx,
+                "series_part": part_num,
+                "title": clip["title"],
+                "description": meta_data["description"],
+                "hashtags": meta_data["hashtags"],
+                "hashtags_str": meta_data["hashtags_str"],
+                "start": clip["start"],
+                "end": clip["end"],
+                "duration": clip["duration"],
+                "score": clip["score"],
+                "reason": clip["reason"],
+                "file_path": exported_file,
+                "filename": f"{job_dir_name}/shorts/{clip_base}.mp4",
+                "video_url": meta_data["video_url"],
+                "thumbnail_url": meta_data["thumbnail_url"],
+                "thumbnail_file": meta_data["thumbnail_file"],
+                "metadata_file": f"metadata/{clip_base}_meta.json"
+            })
+
+        # Save Master Agent Manifest JSON
+        import datetime
+        manifest_data = {
+            "agent_ready": True,
+            "video_id": video_id,
+            "source_title": title,
+            "series_mode": series_mode,
+            "series_title": effective_series_title if series_mode else None,
+            "total_shorts": len(rendered_shorts),
+            "output_directory": os.path.abspath(job_dir),
+            "relative_directory": job_dir_name,
+            "created_at": datetime.datetime.utcnow().isoformat() + "Z",
+            "shorts": rendered_shorts
+        }
+        manifest_path = os.path.join(job_dir, "manifest.json")
+        with open(manifest_path, "w", encoding="utf-8") as mf:
+            json.dump(manifest_data, mf, indent=2, ensure_ascii=False)
+
+        # 6. Delete downloaded source video and audio to free up disk space
+        if delete_source:
+            update(98.0, "Cleaning up large downloaded video & audio files to free disk space...")
+            try:
+                if os.path.exists(video_path):
+                    os.remove(video_path)
+                    logger.info(f"Deleted downloaded source video to save disk space: {video_path}")
+                if os.path.exists(audio_wav):
+                    os.remove(audio_wav)
+                    logger.info(f"Deleted extracted audio wav: {audio_wav}")
+            except Exception as e:
+                logger.warning(f"Cleanup error (non-fatal): {e}")
+
+        update(100.0, f"Successfully created {len(rendered_shorts)} viral Shorts in {job_dir_name}/ with agent manifest.json!")
+
+        return {
+            "video_id": video_id,
+            "title": title,
+            "duration": duration,
+            "output_folder": job_dir_name,
+            "manifest_file": os.path.abspath(manifest_path),
+            "shorts": rendered_shorts
+        }

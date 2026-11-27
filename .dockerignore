@@ -1,0 +1,6 @@
+downloads
+outputs
+.git
+__pycache__
+*.pyc
+.env

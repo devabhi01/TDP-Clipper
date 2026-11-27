@@ -1,0 +1,29 @@
+services:
+  video-engine:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: viral-shorts-video-engine:latest
+    container_name: gta6_shorts_engine
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./app:/app/app
+      - ./downloads:/app/downloads
+      - ./outputs:/app/outputs
+      - hf_cache:/root/.cache
+    environment:
+      - PYTHONUNBUFFERED=1
+      - WHISPER_MODEL=tiny
+      - LD_LIBRARY_PATH=/usr/local/lib/python3.11/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.11/site-packages/nvidia/cudnn/lib
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  hf_cache:
