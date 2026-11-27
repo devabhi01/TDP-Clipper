@@ -1,7 +1,9 @@
 import os
 import time
+import threading
 import subprocess
 import logging
+from collections import deque
 from typing import Optional, Callable, Any, Dict
 from .face_detector import FacecamDetector
 
@@ -259,10 +261,22 @@ class VideoProcessor:
 
         process = subprocess.Popen(
             cmd,
-            stdout=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
-            universal_newlines=True
+            universal_newlines=True,
+            errors="replace"
         )
+        stderr_tail = deque(maxlen=40)
+
+        def _drain_stderr():
+            try:
+                for line in process.stderr:
+                    stderr_tail.append(line.rstrip())
+            except Exception:
+                pass
+
+        drain_thread = threading.Thread(target=_drain_stderr, daemon=True)
+        drain_thread.start()
 
         if register_process:
             register_process(process)
@@ -277,7 +291,9 @@ class VideoProcessor:
                         pass
                     raise InterruptedError("Video export stopped by user.")
                 time.sleep(0.15)
-            stdout, stderr = process.communicate()
+            process.wait()
+            drain_thread.join(timeout=2)
+            stderr = "\n".join(stderr_tail)
         finally:
             if unregister_process:
                 unregister_process(process)

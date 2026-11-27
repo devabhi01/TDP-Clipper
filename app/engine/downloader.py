@@ -1,8 +1,10 @@
 import os
 import re
 import time
+import threading
 import subprocess
 import logging
+from collections import deque
 from typing import Dict, Any, Callable, Optional
 import yt_dlp
 
@@ -83,13 +85,14 @@ class YouTubeDownloader:
         capture_sec = max(30, min(1800, int(live_capture_seconds or 180)))
         out_path = os.path.join(self.download_dir, f"{video_id}_live_{int(time.time())}_{safe_title[:25]}.mp4")
 
-        quality_map = {
-            "best": "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bestvideo+bestaudio/best",
-            "4k": "bv*[height<=2160][ext=mp4]+ba[ext=m4a]/bv*[height<=2160]+ba/b[ext=mp4]/best",
-            "1080p": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080][ext=mp4]/best",
-            "720p": "bv*[height<=720][ext=mp4]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720][ext=mp4]/best",
+        # Prefer single muxed HLS live stream to avoid dual-playlist deadlocks
+        live_quality_map = {
+            "best": "b/bv*+ba/best",
+            "4k": "b[height<=2160]/bv*[height<=2160]+ba/b/best",
+            "1080p": "b[height<=1080]/bv*[height<=1080]+ba/b[height<=1080]/b/best",
+            "720p": "b[height<=720]/bv*[height<=720]+ba/b[height<=720]/b/best",
         }
-        format_str = quality_map.get(str(quality).lower(), quality_map["1080p"])
+        format_str = live_quality_map.get(str(quality).lower(), live_quality_map["1080p"])
 
         if progress_callback:
             progress_callback(2.0, f"Detected LIVE stream! Resolving {quality} stream URL...")
@@ -98,7 +101,7 @@ class YouTubeDownloader:
             stream_info = ydl.extract_info(url, download=False)
 
         req_formats = stream_info.get("requested_formats")
-        cmd = ["ffmpeg", "-y"]
+        cmd = ["ffmpeg", "-y", "-rw_timeout", "15000000"]
         if req_formats and len(req_formats) >= 2:
             v_url = req_formats[0].get("url")
             a_url = req_formats[1].get("url")
@@ -109,10 +112,23 @@ class YouTubeDownloader:
                 raise RuntimeError("Could not resolve live stream URL from YouTube.")
             cmd.extend(["-i", direct_url, "-t", str(capture_sec), "-c", "copy"])
 
-        cmd.extend(["-movflags", "+faststart", out_path])
+        # Fragmented MP4 ensures recorded footage stays playable even if stopped early
+        cmd.extend(["-movflags", "frag_keyframe+empty_moov", out_path])
         logger.info(f"Capturing LIVE stream for {capture_sec}s into {out_path}")
 
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, universal_newlines=True, errors="replace")
+        stderr_tail = deque(maxlen=40)
+
+        def _drain_stderr():
+            try:
+                for line in proc.stderr:
+                    stderr_tail.append(line.rstrip())
+            except Exception:
+                pass
+
+        drain_thread = threading.Thread(target=_drain_stderr, daemon=True)
+        drain_thread.start()
+
         if register_process:
             register_process(proc)
 
@@ -130,13 +146,19 @@ class YouTubeDownloader:
                     progress_callback(pct, f"Capturing LIVE stream ({quality}): {int(elapsed)}s / {capture_sec}s ({pct:.0f}%)")
                 # Safety timeout if stream stalls
                 if elapsed > capture_sec + 90:
-                    proc.kill()
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=4)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
                     break
                 time.sleep(0.25)
 
-            _, stderr = proc.communicate()
+            proc.wait()
+            drain_thread.join(timeout=2)
             if proc.returncode != 0 and not (os.path.exists(out_path) and os.path.getsize(out_path) > 512 * 1024):
-                raise RuntimeError(f"Live stream capture failed: {stderr[-400:] if stderr else 'unknown error'}")
+                err_txt = "\n".join(stderr_tail)
+                raise RuntimeError(f"Live stream capture failed: {err_txt[-400:] if err_txt else 'unknown error'}")
         finally:
             if unregister_process:
                 unregister_process(proc)
