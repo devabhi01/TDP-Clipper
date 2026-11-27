@@ -77,18 +77,19 @@ TOTAL DURATION: {total_duration:.1f} seconds
 TRANSCRIPT WITH TIMESTAMPS:
 {compact_transcript}
 
-CRITICAL RULES FOR PEAK SHORT-FORM RETENTION:
-1. Target clip duration: 30 to 50 seconds (STRICT MAX: 60 seconds, unless user prompt specifies otherwise).
-2. THE 3-SECOND HOOK (MANDATORY): The clip MUST start with an immediate hook (a provocative question, intense scream/reaction, shock, or high-stakes statement). NEVER start on an intro, loading screen, or empty filler.
-3. STORY ARC & PAYOFF: Each clip must capture a complete mini-story:
+CRITICAL RULES FOR 2026 YOUTUBE SHORTS ALGORITHM & PEAK RETENTION:
+1. Target clip duration: 25 to 50 seconds (STRICT MAX: 60 seconds, unless user prompt specifies otherwise). Aim for 65%+ retention on <30s clips and 50%+ on 30-50s clips.
+2. THE 1-SECOND SCROLL-STOPPER (SWIPE-AWAY PREVENTION - MANDATORY): YouTube Shorts' #1 gate is "Viewed vs. Swiped away". The clip MUST start on an immediate scroll-stopping hook in the very first 1-2 seconds (a provocative question, intense reaction, shock, or high-stakes statement). NEVER start on an intro, silence, loading screen, or slow buildup.
+3. STORY ARC, GENUINE SATISFACTION & REWATCH VALUE: YouTube prioritizes viewer satisfaction, shares, and genuine rewatches over raw clicks or artificially padded loops. Each clip must deliver a complete, satisfying mini-story payoff:
    - High-Stakes Action / Crazy Stunt (chasing, stealing cars, police escape, glitch)
    - Hilarious Fail / Blunder (instant karma, scream, funny bug, unexpected death)
    - Shocking Reaction / Mystery (secret location, unbelievable discovery)
    - God-Tier Clutch / Skill (insane aim, impossible escape)
-4. CLEAN BOUNDARIES: Do NOT cut mid-sentence or mid-word. Start right as the reaction/thought begins, and end cleanly right after the punchline, climax, or cliffhanger.
-5. MULTILINGUAL & SLANG UNDERSTANDING: Fully recognize gaming slang and reactions in English, Hindi, and Hinglish (e.g. "bhai", "op", "khatam", "bhenchod", "mar gaya", "clutch", "headshot", "wtf", "no way").
-6. VIRAL TITLES & HOOKS: Create ultra high-CTR titles (under 50 chars) using ALL-CAPS power words, curiosity gaps, and 1-2 emojis (e.g. "HE REALLY TRIED THIS IN GTA 6?! 💀", "THE MOST ILLEGAL CAR IN GTA 6 🏎️💨").
-7. HIGH-RETENTION DESCRIPTIONS & TARGETED HASHTAGS:
+4. ORIGINALITY & VALUE-ADD FRAMING: To align with YouTube's 2026 originality standards, prioritize moments with strong creator personality, unique reactions, or commentary rather than passive/repetitive footage. When helpful for context, populate edit_plan.hook_overlay with a short 2-5 word framing hook.
+5. CLEAN BOUNDARIES: Do NOT cut mid-sentence or mid-word. Start right as the reaction/thought begins, and end cleanly right after the punchline, climax, or natural loop-back point.
+6. MULTILINGUAL & SLANG UNDERSTANDING: Fully recognize gaming slang and reactions in English, Hindi, and Hinglish (e.g. "bhai", "op", "khatam", "bhenchod", "mar gaya", "clutch", "headshot", "wtf", "no way").
+7. HONEST HIGH-WATCH-TIME-SHARE TITLES (NO EMPTY CLICKBAIT): Create punchy titles (under 50 chars) with power words, curiosity gaps, and 1-2 emojis that accurately reflect the payoff so viewers do not bounce early (e.g. "HE REALLY TRIED THIS IN GTA 6?! 💀", "THE MOST ILLEGAL CAR IN GTA 6 🏎️💨").
+8. HIGH-ENGAGEMENT DESCRIPTIONS & TARGETED HASHTAGS:
    - Write a 3-line description: (1) punchy curiosity hook referencing what happens in the clip, (2) brief context + shoutout/series note, (3) comment-bait CTA question ("What would you do? 👇") followed by relevant hashtags.
    - Generate 6 to 9 targeted hashtags mixing broad discovery tags (#Shorts #YouTubeShorts #Viral) with specific game/creator/topic tags extracted from the video title and clip content.
    - Make "thumbnail_headline" a super punchy 2 to 5 word ALL-CAPS hook (e.g. "NO WAY HE ESCAPED!", "WAIT FOR THE END!").
