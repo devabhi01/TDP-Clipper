@@ -1,6 +1,6 @@
 import os
 import logging
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Tuple
 import cv2
 import numpy as np
 
@@ -64,23 +64,19 @@ class FacecamDetector:
             "confidence": 0.5,
         }
 
-    def detect_facecam(
+    def _sample_and_cluster_faces(
         self,
         video_path: str,
         start_time: float,
         duration: float,
         num_samples: int = 16,
         hint_mode: Optional[str] = None
-    ) -> Dict[str, Any]:
-        """
-        Automatically detect where the streamer's facecam/webcam is located
-        using multi-cascade detection, CLAHE lighting normalization, stationarity scoring,
-        corner-webcam priors, and exact 9:8 (1080x960) framing.
-        """
+    ) -> Tuple[int, int, List[List[Dict[str, Any]]]]:
+        """Sample frames, run CLAHE + multi-cascade detection, and cluster faces by spatial proximity."""
         cap = cv2.VideoCapture(video_path)
         if not cap.isOpened():
-            logger.error(f"Cannot open video for facecam detection: {video_path}")
-            return self._fallback_corner_crop(1920, 1080, hint_mode) if hint_mode and hint_mode != "auto_split_facecam" else {"detected": False}
+            logger.error(f"Cannot open video for face detection: {video_path}")
+            return 0, 0, []
 
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
@@ -89,7 +85,7 @@ class FacecamDetector:
 
         if width <= 0 or height <= 0:
             cap.release()
-            return {"detected": False}
+            return 0, 0, []
 
         t_start = start_time + min(0.5, duration * 0.1)
         t_end = start_time + max(1.0, duration - min(0.5, duration * 0.1))
@@ -112,7 +108,6 @@ class FacecamDetector:
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
             enhanced = self.clahe.apply(gray)
 
-            # Try cascades in priority order; stop on first cascade that finds faces in this frame
             frame_faces = []
             for fname, clf in self.cascades:
                 is_profile = "profile" in fname
@@ -145,13 +140,8 @@ class FacecamDetector:
         cap.release()
 
         if not detected_faces:
-            logger.info("No face detected in sampled frames.")
-            if hint_mode and hint_mode != "auto_split_facecam":
-                logger.info(f"Using manual corner fallback for {hint_mode}")
-                return self._fallback_corner_crop(width, height, hint_mode)
-            return {"detected": False}
+            return width, height, []
 
-        # Cluster face detections by tight spatial proximity (fixed webcams stay stationary)
         clusters: List[List[Dict[str, Any]]] = []
         cluster_threshold = max(width, height) * 0.10
 
@@ -167,6 +157,53 @@ class FacecamDetector:
             if not matched:
                 clusters.append([face])
 
+        return width, height, clusters
+
+    def _build_crop_box(
+        self,
+        med_cx: int,
+        med_cy: int,
+        med_h: int,
+        width: int,
+        height: int,
+        target_ratio: float,
+        min_height_frac: float = 0.22,
+        head_top_ratio: float = 0.40
+    ) -> Dict[str, int]:
+        """Compute even-dimension crop box centered on speaker/face at target aspect ratio."""
+        crop_h = int(min(height, max(med_h * 2.8, height * min_height_frac)))
+        crop_w = int(min(width, crop_h * target_ratio))
+        crop_w = max(64, crop_w & ~1)
+        crop_h = max(64, crop_h & ~1)
+
+        crop_x = int(max(0, min(width - crop_w, med_cx - crop_w // 2))) & ~1
+        crop_y = int(max(0, min(height - crop_h, med_cy - int(crop_h * head_top_ratio)))) & ~1
+        return {"crop_x": crop_x, "crop_y": crop_y, "crop_w": crop_w, "crop_h": crop_h}
+
+    def detect_facecam(
+        self,
+        video_path: str,
+        start_time: float,
+        duration: float,
+        num_samples: int = 16,
+        hint_mode: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Automatically detect where the streamer's facecam/webcam is located
+        using multi-cascade detection, CLAHE lighting normalization, stationarity scoring,
+        corner-webcam priors, and exact 9:8 (1080x960) framing.
+        """
+        width, height, clusters = self._sample_and_cluster_faces(
+            video_path, start_time, duration, num_samples=num_samples, hint_mode=hint_mode
+        )
+
+        if not clusters:
+            logger.info("No face detected in sampled frames.")
+            if hint_mode and hint_mode != "auto_split_facecam":
+                logger.info(f"Using manual corner fallback for {hint_mode}")
+                return self._fallback_corner_crop(width or 1920, height or 1080, hint_mode)
+            return {"detected": False}
+
         # Score each cluster: consistency + stationarity + corner/edge webcam prior
         best_cluster = None
         best_score = -1.0
@@ -181,7 +218,6 @@ class FacecamDetector:
             med_cy = float(np.median(cys))
             spread = float(np.std(cxs) + np.std(cys))
 
-            # Edge/corner prior: gaming webcams sit in outer 38% bands
             in_edge_x = (med_cx < width * 0.35) or (med_cx > width * 0.65)
             in_edge_y = (med_cy < height * 0.38) or (med_cy > height * 0.62)
             corner_bonus = 1.45 if (in_edge_x and in_edge_y) else (1.20 if (in_edge_x or in_edge_y) else 1.0)
@@ -200,34 +236,75 @@ class FacecamDetector:
         med_cy = int(np.median([f["cy"] for f in best_cluster]))
         med_h = int(np.median([f["h"] for f in best_cluster]))
 
-        # Frame to exact 9:8 aspect ratio (1080x960) so shoulders, mic & face fit cleanly without horizontal loss
-        target_ratio = 1080.0 / 960.0  # 1.125
-        crop_h = int(min(height, max(med_h * 2.8, height * 0.22)))
-        crop_w = int(min(width, crop_h * target_ratio))
-
-        # Ensure even dimensions for x264
-        crop_w = max(64, crop_w & ~1)
-        crop_h = max(64, crop_h & ~1)
-
-        crop_x = int(max(0, min(width - crop_w, med_cx - crop_w // 2))) & ~1
-        crop_y = int(max(0, min(height - crop_h, med_cy - int(crop_h * 0.40)))) & ~1
-
+        box = self._build_crop_box(med_cx, med_cy, med_h, width, height, target_ratio=1080.0 / 960.0)
         pos_x = "left" if med_cx < width * 0.4 else ("right" if med_cx > width * 0.6 else "center")
         pos_y = "top" if med_cy < height * 0.4 else ("bottom" if med_cy > height * 0.6 else "center")
         position = f"{pos_y}_{pos_x}"
 
         unique_hits = len(set(f["frame_idx"] for f in best_cluster))
         logger.info(
-            f"Auto-detected Facecam at {position}: x={crop_x}, y={crop_y}, w={crop_w}, h={crop_h} "
+            f"Auto-detected Facecam at {position}: x={box['crop_x']}, y={box['crop_y']}, w={box['crop_w']}, h={box['crop_h']} "
             f"(Face center: {med_cx}, {med_cy}, hits={unique_hits}/{num_samples})"
         )
 
         return {
             "detected": True,
-            "crop_x": crop_x,
-            "crop_y": crop_y,
-            "crop_w": crop_w,
-            "crop_h": crop_h,
+            **box,
             "position": position,
             "confidence": round(unique_hits / max(1, num_samples), 2),
         }
+
+    def detect_podcast_speakers(
+        self,
+        video_path: str,
+        start_time: float,
+        duration: float,
+        num_samples: int = 16,
+        max_speakers: int = 3
+    ) -> Dict[str, Any]:
+        """
+        Detect 1, 2, or 3 distinct speakers in a podcast / interview / multi-cam video
+        and return properly proportioned crop boxes for stacked vertical 9:16 framing.
+        """
+        width, height, clusters = self._sample_and_cluster_faces(
+            video_path, start_time, duration, num_samples=num_samples
+        )
+        if not clusters or width <= 0 or height <= 0:
+            return {"detected": False, "speaker_count": 0, "speakers": []}
+
+        # Keep clusters seen in >= 2 distinct frames (or top cluster if only 1 frame hit)
+        valid = [c for c in clusters if len(set(f["frame_idx"] for f in c)) >= 2]
+        if not valid:
+            valid = [max(clusters, key=len)]
+
+        # Sort by detection count descending, take up to max_speakers, then sort left-to-right
+        valid.sort(key=lambda c: len(set(f["frame_idx"] for f in c)), reverse=True)
+        chosen = valid[:max_speakers]
+        chosen.sort(key=lambda c: float(np.median([f["cx"] for f in c])))
+
+        count = len(chosen)
+        if count == 3:
+            target_ratio = 1080.0 / 640.0  # 3 stacked bands of 1080x640
+            min_h_frac = 0.45
+        elif count == 2:
+            target_ratio = 1080.0 / 960.0  # 2 stacked bands of 1080x960
+            min_h_frac = 0.42
+        else:
+            target_ratio = 1080.0 / 1920.0  # Full 9:16 single speaker center track
+            min_h_frac = 0.70
+
+        speakers = []
+        for c in chosen:
+            med_cx = int(np.median([f["cx"] for f in c]))
+            med_cy = int(np.median([f["cy"] for f in c]))
+            med_h = int(np.median([f["h"] for f in c]))
+            box = self._build_crop_box(
+                med_cx, med_cy, med_h, width, height,
+                target_ratio=target_ratio,
+                min_height_frac=min_h_frac,
+                head_top_ratio=0.38
+            )
+            speakers.append(box)
+
+        logger.info(f"Detected {count} podcast speaker(s): {speakers}")
+        return {"detected": True, "speaker_count": count, "speakers": speakers}

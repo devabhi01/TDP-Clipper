@@ -96,6 +96,45 @@ class VideoProcessor:
                 )
                 current_stream = "[base]"
 
+        elif mode == "podcast_split":
+            pod_info = self.face_detector.detect_podcast_speakers(video_path, start_time, duration)
+            speakers = pod_info.get("speakers", [])
+            count = pod_info.get("speaker_count", 0)
+
+            if count >= 3:
+                s1, s2, s3 = speakers[0], speakers[1], speakers[2]
+                filter_complex.append(
+                    f"[0:v]crop={s1['crop_w']}:{s1['crop_h']}:{s1['crop_x']}:{s1['crop_y']},scale=1080:640:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:640[sp1];"
+                    f"[0:v]crop={s2['crop_w']}:{s2['crop_h']}:{s2['crop_x']}:{s2['crop_y']},scale=1080:640:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:640[sp2];"
+                    f"[0:v]crop={s3['crop_w']}:{s3['crop_h']}:{s3['crop_x']}:{s3['crop_y']},scale=1080:640:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:640[sp3];"
+                    f"[sp1][sp2][sp3]vstack=inputs=3[stacked];"
+                    f"[stacked]drawbox=y=637:h=6:color=0x6366f1@0.9:t=fill,drawbox=y=1277:h=6:color=0x6366f1@0.9:t=fill[base]"
+                )
+                current_stream = "[base]"
+            elif count == 2:
+                s1, s2 = speakers[0], speakers[1]
+                filter_complex.append(
+                    f"[0:v]crop={s1['crop_w']}:{s1['crop_h']}:{s1['crop_x']}:{s1['crop_y']},scale=1080:960:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:960[sp1];"
+                    f"[0:v]crop={s2['crop_w']}:{s2['crop_h']}:{s2['crop_x']}:{s2['crop_y']},scale=1080:960:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:960[sp2];"
+                    f"[sp1][sp2]vstack[stacked];"
+                    f"[stacked]drawbox=y=956:h=8:color=0x6366f1@0.9:t=fill[base]"
+                )
+                current_stream = "[base]"
+            elif count == 1:
+                s1 = speakers[0]
+                filter_complex.append(
+                    f"[0:v]crop={s1['crop_w']}:{s1['crop_h']}:{s1['crop_x']}:{s1['crop_y']},scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920[base]"
+                )
+                current_stream = "[base]"
+            else:
+                logger.info("No podcast speakers detected. Falling back to blurred backdrop mode.")
+                filter_complex.append(
+                    "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=25:5[bg];"
+                    "[0:v]scale=1080:-2:flags=lanczos[fg];"
+                    "[bg][fg]overlay=(W-w)/2:(H-h)/2[base]"
+                )
+                current_stream = "[base]"
+
         elif mode == "crop_center":
             filter_complex.append(
                 "[0:v]crop=ih*(9/16):ih:(iw-ow)/2:0,scale=1080:1920:flags=lanczos[base]"

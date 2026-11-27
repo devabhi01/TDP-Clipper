@@ -14,7 +14,7 @@ def main():
     parser.add_argument("--url", type=str, required=True, help="YouTube video URL")
     parser.add_argument("--shorts", type=int, default=None, help="Number of viral shorts to generate (default: 3, or 1 when --prompt is given)")
     parser.add_argument("--prompt", type=str, default=None, help="Custom prompt to guide scene selection and editing (e.g. 'Find the police chase, 1.15x speed, vibrant')")
-    parser.add_argument("--mode", type=str, default="auto_split_facecam", choices=["auto_split_facecam", "facecam_top_left", "facecam_top_right", "facecam_bottom_left", "facecam_bottom_right", "blur_background", "crop_center"], help="Framing mode")
+    parser.add_argument("--mode", type=str, default="auto_split_facecam", choices=["auto_split_facecam", "podcast_split", "facecam_top_left", "facecam_top_right", "facecam_bottom_left", "facecam_bottom_right", "blur_background", "crop_center"], help="Framing mode")
     parser.add_argument("--gemini-key", type=str, default=None, help="Google Gemini API key for AI viral detection, titles, descriptions & tags")
     parser.add_argument("--captions", dest="burn_captions", action="store_true", default=True, help="Burn dynamic animated captions (default: True)")
     parser.add_argument("--no-captions", dest="burn_captions", action="store_false", help="Disable subtitles / export clean video without captions")
