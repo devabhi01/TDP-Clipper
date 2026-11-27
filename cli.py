@@ -12,7 +12,8 @@ logging.basicConfig(
 def main():
     parser = argparse.ArgumentParser(description="YouTube to Viral Shorts Video Engine")
     parser.add_argument("--url", type=str, required=True, help="YouTube video URL")
-    parser.add_argument("--shorts", type=int, default=3, help="Number of viral shorts to generate (default: 3)")
+    parser.add_argument("--shorts", type=int, default=None, help="Number of viral shorts to generate (default: 3, or 1 when --prompt is given)")
+    parser.add_argument("--prompt", type=str, default=None, help="Custom prompt to guide scene selection and editing (e.g. 'Find the police chase, 1.15x speed, vibrant')")
     parser.add_argument("--mode", type=str, default="auto_split_facecam", choices=["auto_split_facecam", "blur_background", "crop_center"], help="Framing mode")
     parser.add_argument("--gemini-key", type=str, default=None, help="Google Gemini API key for AI viral detection, titles, descriptions & tags")
     parser.add_argument("--captions", dest="burn_captions", action="store_true", default=True, help="Burn dynamic animated captions (default: True)")
@@ -30,7 +31,14 @@ def main():
 
     args = parser.parse_args()
 
-    num_shorts = -1 if args.all_clips else args.shorts
+    if args.all_clips:
+        num_shorts = -1
+    elif args.shorts is not None:
+        num_shorts = args.shorts
+    elif args.prompt:
+        num_shorts = 1
+    else:
+        num_shorts = 3
     is_series = args.series or args.full_video_series
 
     print("\n" + "="*60)
@@ -63,7 +71,8 @@ def main():
             caption_position=args.caption_position,
             delete_source=not args.keep_source,
             gemini_api_key=args.gemini_key,
-            full_video_series=args.full_video_series
+            full_video_series=args.full_video_series,
+            custom_prompt=args.prompt
         )
 
         print("\n" + "="*60)

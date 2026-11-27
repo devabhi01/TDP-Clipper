@@ -50,7 +50,7 @@ document.addEventListener("DOMContentLoaded", () => {
         e.preventDefault();
 
         const url = document.getElementById("url").value.trim();
-        const num_shorts = parseInt(document.getElementById("num_shorts").value);
+        let num_shorts = parseInt(document.getElementById("num_shorts").value);
         const video_quality = document.getElementById("video_quality") ? document.getElementById("video_quality").value : "1080p";
         const whisper_model = document.getElementById("whisper_model") ? document.getElementById("whisper_model").value : "tiny";
         const mode = document.getElementById("mode").value;
@@ -62,8 +62,16 @@ document.addEventListener("DOMContentLoaded", () => {
         const series_title = document.getElementById("series_title") ? document.getElementById("series_title").value.trim() : null;
         const delete_source = document.getElementById("delete_source") ? document.getElementById("delete_source").checked : true;
         const gemini_api_key = geminiInput ? geminiInput.value.trim() : null;
+        const customPromptEl = document.getElementById("custom_prompt");
+        const custom_prompt = customPromptEl ? customPromptEl.value.trim() : "";
+        const promptSingleEl = document.getElementById("prompt_single_clip");
+        const prompt_single_clip = promptSingleEl ? promptSingleEl.checked : true;
 
         if (!url) return;
+
+        if (custom_prompt && prompt_single_clip && !full_video_series) {
+            num_shorts = 1;
+        }
 
         // Reset UI
         submitBtn.disabled = true;
@@ -95,7 +103,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     series_title: series_title || null,
                     full_video_series: full_video_series,
                     delete_source,
-                    gemini_api_key: gemini_api_key || null
+                    gemini_api_key: gemini_api_key || null,
+                    custom_prompt: custom_prompt || null
                 })
             });
 
@@ -273,6 +282,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (fSeries) fSeries.checked = false;
         const dSource = document.getElementById("delete_source");
         if (dSource) dSource.checked = true;
+        const cPrompt = document.getElementById("custom_prompt");
+        if (cPrompt) cPrompt.value = "";
+        const pSingle = document.getElementById("prompt_single_clip");
+        if (pSingle) pSingle.checked = true;
 
         // Keep saved Gemini Key if already saved
         const savedKey = localStorage.getItem("gta6_gemini_key");

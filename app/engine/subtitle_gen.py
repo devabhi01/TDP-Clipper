@@ -29,7 +29,8 @@ class SubtitleGenerator:
         clip_end: float,
         transcription_segments: List[Dict[str, Any]],
         output_ass_path: str,
-        position: str = "near_facecam"
+        position: str = "near_facecam",
+        speed: float = 1.0
     ) -> str:
         """
         Generate ASS file for the specific clip time window.
@@ -65,6 +66,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
         events = []
 
+        safe_speed = max(0.75, min(1.35, float(speed or 1.0)))
+
         # Filter words within the clip range
         clip_words = []
         for seg in transcription_segments:
@@ -72,12 +75,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 w_start = w["start"]
                 w_end = w["end"]
                 if w_end >= clip_start and w_start <= clip_end:
-                    # Adjust timestamp relative to clip start
-                    rel_start = max(0.0, w_start - clip_start)
-                    rel_end = min(clip_end - clip_start, w_end - clip_start)
-                    if rel_end > rel_start:
+                    # Adjust timestamp relative to clip start and playback speed
+                    rel_start = max(0.0, (w_start - clip_start) / safe_speed)
+                    rel_end = min((clip_end - clip_start) / safe_speed, (w_end - clip_start) / safe_speed)
+                    clean_word = w["word"].strip().upper()
+                    if clean_word and rel_end > rel_start:
                         clip_words.append({
-                            "word": w["word"].upper(),
+                            "word": clean_word,
                             "start": rel_start,
                             "end": rel_end
                         })
@@ -86,14 +90,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         chunk_size = 3
         for i in range(0, len(clip_words), chunk_size):
             chunk = clip_words[i : i + chunk_size]
-            chunk_start = chunk[0]["start"]
-            chunk_end = chunk[-1]["end"]
 
             # For each active word inside this chunk, emit an event where that word is highlighted
             for active_idx, target_word in enumerate(chunk):
                 w_start = target_word["start"]
                 if active_idx + 1 < len(chunk):
-                    w_end = chunk[active_idx + 1]["start"]
+                    # Cap hold during long speech pauses so captions don't freeze in silence
+                    w_end = min(chunk[active_idx + 1]["start"], target_word["end"] + 0.35)
                 else:
                     w_end = target_word["end"]
 

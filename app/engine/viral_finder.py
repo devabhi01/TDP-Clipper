@@ -42,6 +42,91 @@ HUMOR_FAIL_TRIGGERS = {
 
 ALL_VIRAL_KEYWORDS = HOOK_TRIGGERS | ACTION_TRIGGERS | HUMOR_FAIL_TRIGGERS
 
+PROMPT_STOP_WORDS = {
+    "the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for", "of", "with",
+    "is", "are", "was", "were", "be", "been", "this", "that", "these", "those", "it",
+    "my", "your", "our", "me", "him", "her", "they", "them", "we", "you", "i",
+    "cut", "clip", "clips", "short", "shorts", "video", "make", "edit", "create",
+    "find", "get", "give", "only", "best", "moment", "moments", "scene", "part",
+    "please", "want", "like", "where", "when", "how", "what", "about", "from", "into",
+    "fast", "paced", "pace", "speed", "slow", "motion", "vibrant", "cinematic", "dark",
+    "zoom", "punch", "color", "colors", "contrast", "add", "hook", "overlay", "text",
+    "banner", "title", "captions", "subtitles", "second", "seconds", "sec", "min"
+}
+
+
+def parse_prompt_edit_directives(custom_prompt: Optional[str]) -> Dict[str, Any]:
+    """
+    Parse natural-language editing & scene-search directives from a user prompt.
+    Used both to guide offline search and to apply FFmpeg editing effects.
+    """
+    if not custom_prompt or not custom_prompt.strip():
+        return {
+            "keywords": [],
+            "speed": 1.0,
+            "color_grade": "none",
+            "zoom_punch": False,
+            "hook_overlay": "",
+            "target_duration": None,
+        }
+
+    text = custom_prompt.strip()
+    lower = text.lower()
+
+    # 1. Speed parsing (e.g. "1.15x", "1.2x", "fast pace", "slow mo")
+    speed = 1.0
+    speed_match = re.search(r"(\d+(?:\.\d+)?)\s*x\b", lower)
+    if speed_match:
+        try:
+            speed = float(speed_match.group(1))
+        except ValueError:
+            speed = 1.0
+    elif any(k in lower for k in ["fast pace", "fast-paced", "speed up", "energetic", "hyper"]):
+        speed = 1.12
+    elif any(k in lower for k in ["slow mo", "slow-mo", "slow motion"]):
+        speed = 0.85
+    speed = round(max(0.75, min(1.35, speed)), 2)
+
+    # 2. Color grade
+    color_grade = "none"
+    if any(k in lower for k in ["vibrant", "colorful", "saturation", "saturated", "pop color"]):
+        color_grade = "vibrant"
+    elif any(k in lower for k in ["cinematic", "dark", "moody", "film", "dramatic"]):
+        color_grade = "cinematic"
+    elif any(k in lower for k in ["high contrast", "contrast", "crisp", "sharp"]):
+        color_grade = "high_contrast"
+
+    # 3. Zoom punch / dynamic motion
+    zoom_punch = any(k in lower for k in ["zoom", "ken burns", "dynamic motion", "punch in"])
+
+    # 4. Quoted hook overlay text (e.g. add 'WAIT FOR IT' or hook "OMG")
+    hook_overlay = ""
+    quote_match = re.search(r"['\"]([^'\"]{2,42})['\"]", text)
+    if quote_match:
+        hook_overlay = quote_match.group(1).strip()
+
+    # 5. Target duration (e.g. "25 sec", "30s", "45 seconds")
+    target_duration = None
+    dur_match = re.search(r"\b(\d{2})\s*(?:s|sec|secs|second|seconds)\b", lower)
+    if dur_match:
+        val = int(dur_match.group(1))
+        if 10 <= val <= 60:
+            target_duration = float(val)
+
+    # 6. Scene/topic search keywords
+    tokens = re.findall(r"[a-zA-Z0-9\u0900-\u097F']+", lower)
+    keywords = [t for t in tokens if len(t) >= 3 and t not in PROMPT_STOP_WORDS]
+
+    return {
+        "keywords": keywords,
+        "speed": speed,
+        "color_grade": color_grade,
+        "zoom_punch": zoom_punch,
+        "hook_overlay": hook_overlay,
+        "target_duration": target_duration,
+    }
+
+
 class ViralClipFinder:
     def __init__(self, min_duration: float = 25.0, max_duration: float = 55.0):
         self.min_duration = min_duration
@@ -55,7 +140,8 @@ class ViralClipFinder:
         energy_curve: np.ndarray,
         top_k: int = 5,
         llm_api_key: Optional[str] = None,
-        series_mode: bool = False
+        series_mode: bool = False,
+        custom_prompt: Optional[str] = None
     ) -> List[Dict[str, Any]]:
         """
         Identify top viral candidates using multi-factor retention modeling:
@@ -65,9 +151,26 @@ class ViralClipFinder:
         4. Multilingual Slang & Gaming Intensity Matching (English + Hindi/Hinglish)
         5. Clean Ending Boundary (No cut mid-word or mid-sentence)
         6. Sweet-Spot Duration (30s - 45s optimal YouTube Shorts retention)
+        7. Optional Custom Prompt Matching & Editing Directives
         """
-        # If video is already shorter than max_duration, the whole video is the clip
-        if duration <= self.max_duration:
+        prompt_info = parse_prompt_edit_directives(custom_prompt)
+        prompt_keywords = prompt_info["keywords"]
+        default_edit_plan = {
+            "speed": prompt_info["speed"],
+            "color_grade": prompt_info["color_grade"],
+            "zoom_punch": prompt_info["zoom_punch"],
+            "hook_overlay": prompt_info["hook_overlay"],
+        }
+
+        min_dur = self.min_duration
+        max_dur = self.max_duration
+        if prompt_info["target_duration"]:
+            td = prompt_info["target_duration"]
+            min_dur = max(10.0, td - 8.0)
+            max_dur = min(60.0, td + 8.0)
+
+        # If video is already shorter than max_dur, the whole video is the clip
+        if duration <= max_dur:
             hook_text = transcription_segments[0]["text"] if transcription_segments else "Highlights"
             return [{
                 "rank": 1,
@@ -77,7 +180,8 @@ class ViralClipFinder:
                 "score": 95.0,
                 "title": f"Viral Moment: {hook_text[:40]}...",
                 "hook": hook_text[:100],
-                "reason": "Complete highlight video fits in Shorts format"
+                "reason": "Complete highlight video fits in Shorts format",
+                "edit_plan": default_edit_plan
             }]
 
         candidates = []
@@ -94,9 +198,9 @@ class ViralClipFinder:
                     end_time = end_seg["end"]
                     cand_dur = end_time - start_time
 
-                    if cand_dur < self.min_duration:
+                    if cand_dur < min_dur:
                         continue
-                    if cand_dur > self.max_duration:
+                    if cand_dur > max_dur:
                         break
 
                     # 1. Audio Excitement & Dynamic Climax
@@ -167,17 +271,27 @@ class ViralClipFinder:
                     else:
                         dur_score = 4.0
 
+                    # 7. Custom Prompt Semantic/Keyword Match
+                    prompt_matches = [pk for pk in prompt_keywords if pk in total_text] if prompt_keywords else []
+                    prompt_bonus = min(55.0, len(prompt_matches) * 22.0) if prompt_matches else 0.0
+
                     # Combined Virality Score (0 - 100)
                     energy_component = (avg_energy * 0.35 + peak_energy * 0.65) * 25.0
-                    total_score = round(min(100.0, (
+                    raw_score = (
                         energy_component +
                         climax_bonus +
                         hook_score +
                         keyword_score +
                         cadence_score +
                         clean_end_score +
-                        dur_score
-                    )), 1)
+                        dur_score +
+                        prompt_bonus
+                    )
+                    total_score = round(min(100.0, raw_score), 1)
+
+                    reason_str = f"Excitement {peak_energy:.2f}, hook score {hook_score:.1f}, speech {speech_rate:.1f} wps, keywords: {action_matches + humor_matches}"
+                    if prompt_matches:
+                        reason_str = f"Prompt match ({', '.join(prompt_matches[:4])}) • " + reason_str
 
                     candidates.append({
                         "start": round(start_time, 2),
@@ -186,7 +300,8 @@ class ViralClipFinder:
                         "score": total_score,
                         "title": f"Clip @ {int(start_time//60)}m{int(start_time%60):02d}s: {start_seg['text'][:35]}...",
                         "hook": start_seg["text"][:100],
-                        "reason": f"Excitement {peak_energy:.2f}, hook score {hook_score:.1f}, speech {speech_rate:.1f} wps, keywords: {action_matches + humor_matches}"
+                        "reason": reason_str,
+                        "edit_plan": default_edit_plan
                     })
 
         # -------------------------------------------------------------
@@ -274,6 +389,7 @@ class ViralClipFinder:
                         break
             if not overlaps:
                 cand["rank"] = len(selected) + 1
+                cand.setdefault("edit_plan", default_edit_plan)
                 selected.append(cand)
                 if top_k > 0 and len(selected) >= top_k:
                     break

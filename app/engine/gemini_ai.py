@@ -20,7 +20,8 @@ class GeminiViralAnalyzer:
         transcription_segments: List[Dict[str, Any]],
         num_clips: int = 3,
         model_name: str = "gemini-2.5-flash",
-        series_mode: bool = False
+        series_mode: bool = False,
+        custom_prompt: Optional[str] = None
     ) -> List[Dict[str, Any]]:
         """
         Use Google Gemini AI to analyze transcript, pinpoint peak viral moments,
@@ -53,9 +54,23 @@ This is an official multi-part episodic series for YouTube Shorts / TikTok.
 - Include #Part1, #Series, etc. in hashtags.
 """
 
-        prompt = f"""You are a master YouTube Shorts and TikTok viral content strategist.
+        custom_instructions = ""
+        if custom_prompt and custom_prompt.strip():
+            custom_instructions = f"""
+USER CUSTOM PROMPT (HIGHEST PRIORITY — FOLLOW THIS EXACTLY):
+"{custom_prompt.strip()}"
+- Select the exact moment(s) from the transcript that best fulfill this user prompt.
+- Tailor the clip boundaries, title, description, thumbnail headline, and "edit_plan" to match what the user asked for.
+- If the user asked for fast pacing, set edit_plan.speed between 1.08 and 1.25 (default 1.0).
+- Set edit_plan.color_grade to one of: "none", "vibrant", "cinematic", "high_contrast".
+- Set edit_plan.zoom_punch to true if dynamic zoom/punch energy fits the prompt.
+- Set edit_plan.hook_overlay to a short 2-5 word top banner text if requested or impactful (otherwise "").
+"""
+
+        prompt = f"""You are a master YouTube Shorts and TikTok viral content strategist and video editor.
 Your mission is to analyze this video transcript and pinpoint the TOP {num_clips} most viral, high-retention clips.
 {series_instructions}
+{custom_instructions}
 VIDEO TITLE: "{video_title}"
 TOTAL DURATION: {total_duration:.1f} seconds
 
@@ -63,7 +78,7 @@ TRANSCRIPT WITH TIMESTAMPS:
 {compact_transcript}
 
 CRITICAL RULES FOR PEAK SHORT-FORM RETENTION:
-1. Target clip duration: 30 to 50 seconds (STRICT MAX: 60 seconds).
+1. Target clip duration: 30 to 50 seconds (STRICT MAX: 60 seconds, unless user prompt specifies otherwise).
 2. THE 3-SECOND HOOK (MANDATORY): The clip MUST start with an immediate hook (a provocative question, intense scream/reaction, shock, or high-stakes statement). NEVER start on an intro, loading screen, or empty filler.
 3. STORY ARC & PAYOFF: Each clip must capture a complete mini-story:
    - High-Stakes Action / Crazy Stunt (chasing, stealing cars, police escape, glitch)
@@ -85,7 +100,13 @@ Provide your response strictly as valid JSON in the following format:
       "hashtags": ["#Shorts", "#GTA6", "#Gaming", "#Viral", "#Gamer", "#FunnyMoments"],
       "thumbnail_timestamp": 25.0,
       "thumbnail_headline": "{"PART 1: " if series_mode else ""}NO WAY HE DID THIS!",
-      "reason": "Immediate high-stakes hook followed by unexpected climax and hilarious reaction"
+      "reason": "Immediate high-stakes hook followed by unexpected climax and hilarious reaction",
+      "edit_plan": {{
+        "speed": 1.0,
+        "color_grade": "none",
+        "zoom_punch": false,
+        "hook_overlay": ""
+      }}
     }}
   ]
 }}
@@ -140,6 +161,15 @@ Provide your response strictly as valid JSON in the following format:
             if thumb_time < start or thumb_time > end:
                 thumb_time = start + (dur / 2.0)
 
+            raw_edit = c.get("edit_plan") or {}
+            try:
+                speed = round(max(0.75, min(1.35, float(raw_edit.get("speed", 1.0)))), 2)
+            except (TypeError, ValueError):
+                speed = 1.0
+            color_grade = str(raw_edit.get("color_grade", "none")).lower()
+            if color_grade not in {"none", "vibrant", "cinematic", "high_contrast"}:
+                color_grade = "none"
+
             clip_dict = {
                 "rank": idx + 1,
                 "start": round(start, 2),
@@ -152,7 +182,13 @@ Provide your response strictly as valid JSON in the following format:
                 "thumbnail_timestamp": round(thumb_time, 2),
                 "thumbnail_headline": c.get("thumbnail_headline", "WATCH THIS!"),
                 "reason": c.get("reason", "Identified by Gemini AI as peak viral retention moment"),
-                "hook": c.get("title", "")
+                "hook": c.get("title", ""),
+                "edit_plan": {
+                    "speed": speed,
+                    "color_grade": color_grade,
+                    "zoom_punch": bool(raw_edit.get("zoom_punch", False)),
+                    "hook_overlay": str(raw_edit.get("hook_overlay", "")).strip()[:45]
+                }
             }
             if series_mode:
                 clip_dict["series_part"] = idx + 1

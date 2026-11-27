@@ -114,6 +114,7 @@ class ClipRequest(BaseModel):
     full_video_series: bool = False
     delete_source: bool = True
     gemini_api_key: Optional[str] = None
+    custom_prompt: Optional[str] = None
 
 def run_job(
     task_id: str,
@@ -128,7 +129,8 @@ def run_job(
     caption_position: str = "near_facecam",
     delete_source: bool = True,
     gemini_api_key: Optional[str] = None,
-    full_video_series: bool = False
+    full_video_series: bool = False,
+    custom_prompt: Optional[str] = None
 ):
     cur_task = get_task(task_id) or {"id": task_id, "url": url}
     cur_task["status"] = "processing"
@@ -159,6 +161,7 @@ def run_job(
             delete_source=delete_source,
             gemini_api_key=gemini_api_key,
             full_video_series=full_video_series,
+            custom_prompt=custom_prompt,
             progress_cb=on_progress,
             controller=controller
         )
@@ -230,7 +233,8 @@ async def create_clips(req: ClipRequest, background_tasks: BackgroundTasks):
         req.caption_position,
         req.delete_source,
         req.gemini_api_key,
-        req.full_video_series
+        req.full_video_series,
+        req.custom_prompt
     )
     return {"task_id": task_id}
 

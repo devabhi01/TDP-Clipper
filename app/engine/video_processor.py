@@ -2,7 +2,7 @@ import os
 import time
 import subprocess
 import logging
-from typing import Optional, Callable, Any
+from typing import Optional, Callable, Any, Dict
 from .face_detector import FacecamDetector
 
 logger = logging.getLogger("video_engine.video_processor")
@@ -12,6 +12,26 @@ class VideoProcessor:
         self.output_dir = output_dir
         os.makedirs(self.output_dir, exist_ok=True)
         self.face_detector = FacecamDetector()
+
+    def _has_audio_stream(self, video_path: str) -> bool:
+        """Check whether the source video contains at least one audio stream."""
+        try:
+            res = subprocess.run(
+                [
+                    "ffprobe", "-v", "error",
+                    "-select_streams", "a:0",
+                    "-show_entries", "stream=codec_type",
+                    "-of", "csv=p=0",
+                    video_path
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=10
+            )
+            return bool(res.stdout.strip())
+        except Exception:
+            return True
 
     def export_short(
         self,
@@ -26,7 +46,8 @@ class VideoProcessor:
         series_title: Optional[str] = None,
         cancel_check: Optional[Callable[[], bool]] = None,
         register_process: Optional[Callable[[Any], None]] = None,
-        unregister_process: Optional[Callable[[Any], None]] = None
+        unregister_process: Optional[Callable[[Any], None]] = None,
+        edit_plan: Optional[Dict[str, Any]] = None
     ) -> str:
         """
         Export a high-quality 9:16 YouTube Short (1080x1920).
@@ -89,6 +110,39 @@ class VideoProcessor:
             )
             current_stream = "[base]"
 
+        # Apply clip enhancement & prompt-driven editing directives
+        plan = edit_plan or {}
+        try:
+            speed = round(max(0.75, min(1.35, float(plan.get("speed", 1.0)))), 2)
+        except (TypeError, ValueError):
+            speed = 1.0
+        color_grade = str(plan.get("color_grade", "none")).lower()
+        zoom_punch = bool(plan.get("zoom_punch", False))
+        hook_overlay = str(plan.get("hook_overlay", "")).strip()
+
+        # Frame-accurate PTS reset + optional speed adjustment
+        if abs(speed - 1.0) > 0.01:
+            filter_complex.append(f"{current_stream}setpts=(PTS-STARTPTS)/{speed}[v_pts]")
+        else:
+            filter_complex.append(f"{current_stream}setpts=PTS-STARTPTS[v_pts]")
+        current_stream = "[v_pts]"
+
+        # Subtle detail sharpening + optional prompt color grading
+        grade_filters = ["unsharp=5:5:0.45:5:5:0.0"]
+        if color_grade == "vibrant":
+            grade_filters.append("eq=saturation=1.22:contrast=1.06:brightness=0.02")
+        elif color_grade == "cinematic":
+            grade_filters.append("eq=saturation=0.92:contrast=1.14:brightness=-0.02")
+        elif color_grade == "high_contrast":
+            grade_filters.append("eq=contrast=1.18:saturation=1.08")
+
+        if zoom_punch:
+            # Subtle dynamic punch-in zoom (5% scale + centered crop)
+            grade_filters.append("scale=w='trunc(iw*(1+0.05*min(t/6,1))/2)*2':h='trunc(ih*(1+0.05*min(t/6,1))/2)*2':eval=frame,crop=1080:1920")
+
+        filter_complex.append(f"{current_stream}{','.join(grade_filters)}[graded]")
+        current_stream = "[graded]"
+
         # Add series badge overlay if series_part is specified
         if series_part is not None:
             badge_text = f"PART {series_part}"
@@ -101,6 +155,16 @@ class VideoProcessor:
             )
             current_stream = "[badged]"
 
+        # Add prompt-driven top hook banner overlay if requested
+        if hook_overlay:
+            clean_hook = hook_overlay.replace("'", "").replace(":", "").replace('"', '').upper()[:42]
+            hook_y = 135 if series_part is not None else 65
+            filter_complex.append(
+                f"{current_stream}drawtext=text='{clean_hook}':font='Montserrat':fontsize=46:fontcolor=0xFFE600:"
+                f"box=1:boxcolor=0x000000@0.78:boxborderw=14:borderw=4:bordercolor=0x000000:x=(w-text_w)/2:y={hook_y}[hooked]"
+            )
+            current_stream = "[hooked]"
+
         # Add ASS subtitles filter if available
         if ass_subtitles_path and os.path.exists(ass_subtitles_path):
             clean_ass = ass_subtitles_path.replace("\\", "/").replace(":", r"\:")
@@ -111,17 +175,31 @@ class VideoProcessor:
         else:
             final_v_stream = current_stream
 
+        has_audio = self._has_audio_stream(video_path)
+        if has_audio:
+            audio_filters = ["asetpts=PTS-STARTPTS"]
+            if abs(speed - 1.0) > 0.01:
+                audio_filters.append(f"atempo={speed}")
+            audio_filters.append("loudnorm=I=-14:TP=-1.5:LRA=11")
+            filter_complex.append(f"[0:a]{','.join(audio_filters)}[a_out]")
+
         full_filter = ";".join(filter_complex)
 
         cmd = [
             "ffmpeg",
             "-y",
             "-ss", str(start_time),
-            "-to", str(end_time),
             "-i", video_path,
+            "-t", str(duration),
             "-filter_complex", full_filter,
             "-map", final_v_stream,
-            "-map", "0:a?",
+        ]
+        if has_audio:
+            cmd.extend(["-map", "[a_out]"])
+        else:
+            cmd.extend(["-map", "0:a?"])
+
+        cmd.extend([
             "-c:v", "libx264",
             "-preset", "medium",
             "-crf", "18",
@@ -131,7 +209,7 @@ class VideoProcessor:
             "-ar", "48000",
             "-movflags", "+faststart",
             output_path
-        ]
+        ])
 
         logger.info(f"Running FFmpeg render: {' '.join(cmd)}")
         if progress_callback:

@@ -6,7 +6,7 @@ from typing import Dict, Any, List, Optional, Callable
 from .downloader import YouTubeDownloader, sanitize_filename
 from .audio_analyzer import AudioAnalyzer
 from .transcriber import Transcriber
-from .viral_finder import ViralClipFinder
+from .viral_finder import ViralClipFinder, parse_prompt_edit_directives
 from .subtitle_gen import SubtitleGenerator
 from .video_processor import VideoProcessor
 from .gemini_ai import GeminiViralAnalyzer
@@ -52,6 +52,7 @@ class VideoEnginePipeline:
         caption_position: str = "near_facecam",
         delete_source: bool = True,
         full_video_series: bool = False,
+        custom_prompt: Optional[str] = None,
         controller: Optional[Any] = None
     ) -> Dict[str, Any]:
         """
@@ -200,7 +201,8 @@ class VideoEnginePipeline:
                         total_duration=duration,
                         transcription_segments=segments,
                         num_clips=effective_num,
-                        series_mode=series_mode
+                        series_mode=series_mode,
+                        custom_prompt=custom_prompt
                     )
                     if gemini_clips:
                         clips = gemini_clips
@@ -231,7 +233,8 @@ class VideoEnginePipeline:
                         total_duration=duration,
                         transcription_segments=segments,
                         num_clips=effective_num,
-                        series_mode=series_mode
+                        series_mode=series_mode,
+                        custom_prompt=custom_prompt
                     )
                     logger.info(f"Gemini AI identified {len(clips)} viral clips with titles & hashtags.")
                 except Exception as e:
@@ -246,7 +249,8 @@ class VideoEnginePipeline:
                     times=times,
                     energy_curve=energy_curve,
                     top_k=effective_num,
-                    series_mode=series_mode
+                    series_mode=series_mode,
+                    custom_prompt=custom_prompt
                 )
         # Add default hashtags, descriptions & thumbnail timestamps if not provided by LLM
         for idx, c in enumerate(clips):
@@ -272,6 +276,7 @@ class VideoEnginePipeline:
                 c["thumbnail_timestamp"] = c["start"] + ((c["end"] - c["start"]) / 2.0)
 
         # 5. Render Shorts & Thumbnails
+        prompt_directives = parse_prompt_edit_directives(custom_prompt)
         rendered_shorts = []
         clip_weight = 30.0 / max(1, len(clips))
 
@@ -283,6 +288,15 @@ class VideoEnginePipeline:
             prefix = "part" if series_mode else "short"
             clip_base = f"{prefix}_{clip_idx:02d}"
 
+            # Merge AI edit_plan with explicit prompt directives
+            ai_plan = clip.get("edit_plan") or {}
+            clip_edit_plan = {
+                "speed": prompt_directives["speed"] if prompt_directives["speed"] != 1.0 else ai_plan.get("speed", 1.0),
+                "color_grade": prompt_directives["color_grade"] if prompt_directives["color_grade"] != "none" else ai_plan.get("color_grade", "none"),
+                "zoom_punch": bool(prompt_directives["zoom_punch"] or ai_plan.get("zoom_punch", False)),
+                "hook_overlay": prompt_directives["hook_overlay"] or ai_plan.get("hook_overlay", ""),
+            }
+
             ass_path = None
             if burn_captions:
                 ass_file = os.path.join(captions_dir, f"{clip_base}.ass")
@@ -291,7 +305,8 @@ class VideoEnginePipeline:
                     clip_end=clip["end"],
                     transcription_segments=segments,
                     output_ass_path=ass_file,
-                    position=caption_position
+                    position=caption_position,
+                    speed=clip_edit_plan["speed"]
                 )
                 ass_path = ass_file
 
@@ -307,7 +322,8 @@ class VideoEnginePipeline:
                 series_title=effective_series_title if series_mode else None,
                 cancel_check=controller.is_cancelled if controller else None,
                 register_process=controller.register_process if controller else None,
-                unregister_process=controller.unregister_process if controller else None
+                unregister_process=controller.unregister_process if controller else None,
+                edit_plan=clip_edit_plan
             )
 
             # Generate Thumbnail
