@@ -104,6 +104,8 @@ Provide your response strictly as valid JSON in the following format:
       "hashtags": ["#Shorts", "#GTA6", "#Gaming", "#Viral", "#Gamer", "#FunnyMoments"],
       "thumbnail_timestamp": 25.0,
       "thumbnail_headline": "{"PART 1: " if series_mode else ""}NO WAY HE DID THIS!",
+      "thumbnail_style": "gaming_hype",
+      "thumbnail_badge": "VIRAL CLIP",
       "reason": "Immediate high-stakes hook followed by unexpected climax and hilarious reaction",
       "edit_plan": {{
         "speed": 1.0,
@@ -185,6 +187,8 @@ Provide your response strictly as valid JSON in the following format:
                 "hashtags": c.get("hashtags", ["#Shorts", "#Viral", "#Gaming"]),
                 "thumbnail_timestamp": round(thumb_time, 2),
                 "thumbnail_headline": c.get("thumbnail_headline", "WATCH THIS!"),
+                "thumbnail_style": c.get("thumbnail_style", ""),
+                "thumbnail_badge": c.get("thumbnail_badge", ""),
                 "reason": c.get("reason", "Identified by Gemini AI as peak viral retention moment"),
                 "hook": c.get("title", ""),
                 "edit_plan": {

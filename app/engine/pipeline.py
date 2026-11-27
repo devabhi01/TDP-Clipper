@@ -57,6 +57,7 @@ class VideoEnginePipeline:
         custom_prompt: Optional[str] = None,
         live_capture_seconds: int = 180,
         use_live_chat: bool = True,
+        thumbnail_style: str = "auto",
         controller: Optional[Any] = None
     ) -> Dict[str, Any]:
         """
@@ -420,10 +421,20 @@ class VideoEnginePipeline:
                 edit_plan=clip_edit_plan
             )
 
-            # Generate Thumbnail
+            # Generate Thumbnail (Trend & Audience tailored)
             thumb_file = os.path.join(thumbs_dir, f"{clip_base}_thumb.jpg")
             thumb_headline = clip.get("thumbnail_headline", "WAIT FOR IT!")
-            thumb_badge = f"PART {part_num or clip_idx}" if series_mode else ("PODCAST CLIP" if framing_mode == "podcast_split" else ("LIVE CLIP" if dl_res.get("is_live") else "VIRAL CLIP"))
+            requested_style = thumbnail_style if (thumbnail_style and thumbnail_style != "auto") else (clip.get("thumbnail_style") or "auto")
+            resolved_style = self.thumbnail_gen.resolve_trend_style(
+                requested_style=requested_style,
+                framing_mode=framing_mode,
+                title=f"{title} {custom_prompt or ''}",
+                is_live=bool(dl_res.get("is_live"))
+            )
+            thumb_badge = (
+                f"PART {part_num or clip_idx}" if series_mode
+                else (clip.get("thumbnail_badge") or ("PODCAST CLIP" if framing_mode == "podcast_split" else ("LIVE CLIP" if dl_res.get("is_live") else "VIRAL CLIP")))
+            )
             thumb_time = clip.get("thumbnail_timestamp", clip["start"] + 3.0)
 
             try:
@@ -432,7 +443,8 @@ class VideoEnginePipeline:
                     timestamp=max(0.5, thumb_time - clip["start"]),
                     headline=thumb_headline,
                     output_filename=thumb_file,
-                    badge_text=thumb_badge
+                    badge_text=thumb_badge,
+                    style=resolved_style
                 )
             except Exception as e:
                 logger.warning(f"Thumbnail generation failed: {e}")
