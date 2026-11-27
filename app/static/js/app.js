@@ -68,6 +68,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const prompt_single_clip = promptSingleEl ? promptSingleEl.checked : true;
         const liveCapEl = document.getElementById("live_capture_seconds");
         const live_capture_seconds = liveCapEl ? parseInt(liveCapEl.value) : 180;
+        const liveChatEl = document.getElementById("use_live_chat");
+        const use_live_chat = liveChatEl ? liveChatEl.checked : true;
 
         if (!url) return;
 
@@ -107,7 +109,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     delete_source,
                     gemini_api_key: gemini_api_key || null,
                     custom_prompt: custom_prompt || null,
-                    live_capture_seconds
+                    live_capture_seconds,
+                    use_live_chat
                 })
             });
 
@@ -291,6 +294,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (pSingle) pSingle.checked = true;
         const lCap = document.getElementById("live_capture_seconds");
         if (lCap) lCap.value = "180";
+        const lChat = document.getElementById("use_live_chat");
+        if (lChat) lChat.checked = true;
 
         // Keep saved Gemini Key if already saved
         const savedKey = localStorage.getItem("gta6_gemini_key");

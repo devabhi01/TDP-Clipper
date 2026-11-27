@@ -116,6 +116,7 @@ class ClipRequest(BaseModel):
     gemini_api_key: Optional[str] = None
     custom_prompt: Optional[str] = None
     live_capture_seconds: int = 180
+    use_live_chat: bool = True
 
 def run_job(
     task_id: str,
@@ -132,7 +133,8 @@ def run_job(
     gemini_api_key: Optional[str] = None,
     full_video_series: bool = False,
     custom_prompt: Optional[str] = None,
-    live_capture_seconds: int = 180
+    live_capture_seconds: int = 180,
+    use_live_chat: bool = True
 ):
     cur_task = get_task(task_id) or {"id": task_id, "url": url}
     cur_task["status"] = "processing"
@@ -165,6 +167,7 @@ def run_job(
             full_video_series=full_video_series,
             custom_prompt=custom_prompt,
             live_capture_seconds=live_capture_seconds,
+            use_live_chat=use_live_chat,
             progress_cb=on_progress,
             controller=controller
         )
@@ -238,7 +241,8 @@ async def create_clips(req: ClipRequest, background_tasks: BackgroundTasks):
         req.gemini_api_key,
         req.full_video_series,
         req.custom_prompt,
-        req.live_capture_seconds
+        req.live_capture_seconds,
+        req.use_live_chat
     )
     return {"task_id": task_id}
 

@@ -11,6 +11,7 @@ from .subtitle_gen import SubtitleGenerator
 from .video_processor import VideoProcessor
 from .gemini_ai import GeminiViralAnalyzer
 from .thumbnail_gen import ThumbnailGenerator
+from .live_chat_analyzer import LiveChatAnalyzer
 
 logger = logging.getLogger("video_engine.pipeline")
 
@@ -37,6 +38,7 @@ class VideoEnginePipeline:
         self.subtitle_gen = SubtitleGenerator()
         self.video_processor = VideoProcessor(output_dir=outputs_dir)
         self.thumbnail_gen = ThumbnailGenerator(output_dir=outputs_dir)
+        self.live_chat_analyzer = LiveChatAnalyzer()
 
     def process_youtube_video(
         self,
@@ -54,6 +56,7 @@ class VideoEnginePipeline:
         full_video_series: bool = False,
         custom_prompt: Optional[str] = None,
         live_capture_seconds: int = 180,
+        use_live_chat: bool = True,
         controller: Optional[Any] = None
     ) -> Dict[str, Any]:
         """
@@ -118,6 +121,21 @@ class VideoEnginePipeline:
         self.audio_analyzer.extract_audio(video_path, audio_wav)
         times, energy_curve = self.audio_analyzer.analyze_energy_curve(audio_wav)
 
+        # 2b. Optional Live Chat Replay Analysis (for completed live streams)
+        chat_json_path = None
+        chat_messages = []
+        if use_live_chat and not dl_res.get("is_live"):
+            update(36.0, "Checking YouTube Live Chat replay for hype & reaction spikes...")
+            chat_json_path = self.live_chat_analyzer.fetch_live_chat(url, video_id, self.downloads_dir)
+            if chat_json_path:
+                chat_messages = self.live_chat_analyzer.parse_live_chat(chat_json_path, max_duration=duration)
+                if chat_messages:
+                    import numpy as np
+                    c_times, c_curve = self.live_chat_analyzer.analyze_chat_curve(chat_messages, duration=duration)
+                    c_interp = np.interp(times, c_times, c_curve)
+                    energy_curve = np.clip(0.60 * energy_curve + 0.40 * c_interp, 0.0, 1.0)
+                    logger.info(f"Blended {len(chat_messages)} live chat messages into excitement curve.")
+
         # 3 & 4. Speech Transcription & Viral Clip Detection
         gemini = GeminiViralAnalyzer(api_key=gemini_api_key)
         clips = []
@@ -172,7 +190,8 @@ class VideoEnginePipeline:
                 energy_curve=energy_curve,
                 top_k=scan_top_k,
                 series_mode=series_mode,
-                custom_prompt=custom_prompt
+                custom_prompt=custom_prompt,
+                chat_messages=chat_messages
             )
 
             # Transcribe only the selected candidate moments (ultra memory-safe & fast)
@@ -224,7 +243,8 @@ class VideoEnginePipeline:
                         energy_curve=energy_curve,
                         top_k=effective_num,
                         series_mode=series_mode,
-                        custom_prompt=custom_prompt
+                        custom_prompt=custom_prompt,
+                        chat_messages=chat_messages
                     )
                 else:
                     clips = candidate_clips[:effective_num] if effective_num > 0 else candidate_clips
@@ -267,7 +287,8 @@ class VideoEnginePipeline:
                     energy_curve=energy_curve,
                     top_k=effective_num,
                     series_mode=series_mode,
-                    custom_prompt=custom_prompt
+                    custom_prompt=custom_prompt,
+                    chat_messages=chat_messages
                 )
         # Add default hashtags, descriptions & thumbnail timestamps if not provided by LLM
         for idx, c in enumerate(clips):
@@ -435,6 +456,9 @@ class VideoEnginePipeline:
                 if os.path.exists(audio_wav):
                     os.remove(audio_wav)
                     logger.info(f"Deleted extracted audio wav: {audio_wav}")
+                if chat_json_path and os.path.exists(chat_json_path):
+                    os.remove(chat_json_path)
+                    logger.info(f"Deleted live chat replay json: {chat_json_path}")
             except Exception as e:
                 logger.warning(f"Cleanup error (non-fatal): {e}")
 

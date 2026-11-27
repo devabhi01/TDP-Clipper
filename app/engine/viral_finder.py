@@ -1,6 +1,7 @@
 import re
 import os
 import json
+import bisect
 import logging
 import numpy as np
 from typing import List, Dict, Any, Optional
@@ -141,7 +142,8 @@ class ViralClipFinder:
         top_k: int = 5,
         llm_api_key: Optional[str] = None,
         series_mode: bool = False,
-        custom_prompt: Optional[str] = None
+        custom_prompt: Optional[str] = None,
+        chat_messages: Optional[List[Dict[str, Any]]] = None
     ) -> List[Dict[str, Any]]:
         """
         Identify top viral candidates using multi-factor retention modeling:
@@ -168,6 +170,25 @@ class ViralClipFinder:
             td = prompt_info["target_duration"]
             min_dur = max(10.0, td - 8.0)
             max_dur = min(60.0, td + 8.0)
+
+        # Pre-index live chat timestamps for fast O(log N) window queries
+        chat_times = [m["time"] for m in chat_messages] if chat_messages else []
+
+        def get_chat_window_stats(w_start: float, w_end: float) -> Dict[str, Any]:
+            if not chat_messages:
+                return {"count": 0, "bonus": 0.0, "prompt_hits": []}
+            lo = bisect.bisect_left(chat_times, w_start)
+            hi = bisect.bisect_right(chat_times, w_end + 4.0)
+            slice_msgs = chat_messages[lo:hi]
+            cnt = len(slice_msgs)
+            if cnt == 0:
+                return {"count": 0, "bonus": 0.0, "prompt_hits": []}
+            chat_blob = " ".join(m["text"].lower() for m in slice_msgs)
+            p_hits = [pk for pk in prompt_keywords if pk in chat_blob] if prompt_keywords else []
+            # Normalize against window duration (msgs/sec)
+            rate = cnt / max(1.0, (w_end - w_start))
+            bonus = min(18.0, rate * 10.0) + min(25.0, len(p_hits) * 12.0)
+            return {"count": cnt, "bonus": bonus, "prompt_hits": p_hits}
 
         # If video is already shorter than max_dur, the whole video is the clip
         if duration <= max_dur:
@@ -271,9 +292,10 @@ class ViralClipFinder:
                     else:
                         dur_score = 4.0
 
-                    # 7. Custom Prompt Semantic/Keyword Match
+                    # 7. Custom Prompt Semantic/Keyword Match + Live Chat Signal
                     prompt_matches = [pk for pk in prompt_keywords if pk in total_text] if prompt_keywords else []
                     prompt_bonus = min(55.0, len(prompt_matches) * 22.0) if prompt_matches else 0.0
+                    chat_stats = get_chat_window_stats(start_time, end_time)
 
                     # Combined Virality Score (0 - 100)
                     energy_component = (avg_energy * 0.35 + peak_energy * 0.65) * 25.0
@@ -285,13 +307,17 @@ class ViralClipFinder:
                         cadence_score +
                         clean_end_score +
                         dur_score +
-                        prompt_bonus
+                        prompt_bonus +
+                        chat_stats["bonus"]
                     )
                     total_score = round(min(100.0, raw_score), 1)
 
                     reason_str = f"Excitement {peak_energy:.2f}, hook score {hook_score:.1f}, speech {speech_rate:.1f} wps, keywords: {action_matches + humor_matches}"
-                    if prompt_matches:
-                        reason_str = f"Prompt match ({', '.join(prompt_matches[:4])}) • " + reason_str
+                    if chat_stats["count"] > 0:
+                        reason_str = f"Live Chat: {chat_stats['count']} msgs • " + reason_str
+                    all_p_hits = list(dict.fromkeys(prompt_matches + chat_stats["prompt_hits"]))
+                    if all_p_hits:
+                        reason_str = f"Prompt match ({', '.join(all_p_hits[:4])}) • " + reason_str
 
                     candidates.append({
                         "start": round(start_time, 2),
@@ -333,8 +359,12 @@ class ViralClipFinder:
                 peak_val = float(np.max(sub_e))
                 avg_val = float(np.mean(sub_e))
 
-                score = round(min(100.0, peak_val * 60.0 + avg_val * 35.0 + 5.0), 1)
+                chat_stats = get_chat_window_stats(cand_start, cand_end)
+                score = round(min(100.0, peak_val * 60.0 + avg_val * 35.0 + 5.0 + chat_stats["bonus"]), 1)
                 start_m, start_s = int(cand_start // 60), int(cand_start % 60)
+                reason_b = f"High energy burst (peak: {peak_val:.2f}, avg: {avg_val:.2f})"
+                if chat_stats["count"] > 0:
+                    reason_b = f"Live Chat: {chat_stats['count']} msgs • " + reason_b
 
                 candidates.append({
                     "start": round(cand_start, 2),
@@ -343,7 +373,7 @@ class ViralClipFinder:
                     "score": score,
                     "title": f"Action Peak @ {start_m}m{start_s:02d}s",
                     "hook": "Peak Reaction & Gameplay Highlight",
-                    "reason": f"High energy burst (peak: {peak_val:.2f}, avg: {avg_val:.2f})"
+                    "reason": reason_b
                 })
 
             # Also add sliding windows to catch continuous high-energy chases/fights

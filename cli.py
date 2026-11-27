@@ -25,6 +25,7 @@ def main():
     parser.add_argument("--all-clips", action="store_true", help="Generate all possible non-overlapping viral moments across the video")
     parser.add_argument("--quality", type=str, default="1080p", choices=["best", "1080p", "720p", "4k"], help="Download video quality (default: 1080p)")
     parser.add_argument("--live-duration", type=int, default=180, help="Seconds to capture if URL is an active YouTube Live stream (default: 180)")
+    parser.add_argument("--no-live-chat", dest="use_live_chat", action="store_false", default=True, help="Disable reading YouTube Live Chat replay for viral spike detection")
     parser.add_argument("--keep-source", action="store_true", help="Keep downloaded source video on disk (default: delete to save storage)")
     parser.add_argument("--whisper-model", type=str, default="base", choices=["tiny", "base", "small", "medium"], help="Whisper model size")
     parser.add_argument("--downloads", type=str, default="downloads", help="Downloads directory")
@@ -74,7 +75,8 @@ def main():
             gemini_api_key=args.gemini_key,
             full_video_series=args.full_video_series,
             custom_prompt=args.prompt,
-            live_capture_seconds=args.live_duration
+            live_capture_seconds=args.live_duration,
+            use_live_chat=args.use_live_chat
         )
 
         print("\n" + "="*60)
