@@ -66,6 +66,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const custom_prompt = customPromptEl ? customPromptEl.value.trim() : "";
         const promptSingleEl = document.getElementById("prompt_single_clip");
         const prompt_single_clip = promptSingleEl ? promptSingleEl.checked : true;
+        const liveCapEl = document.getElementById("live_capture_seconds");
+        const live_capture_seconds = liveCapEl ? parseInt(liveCapEl.value) : 180;
 
         if (!url) return;
 
@@ -104,7 +106,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     full_video_series: full_video_series,
                     delete_source,
                     gemini_api_key: gemini_api_key || null,
-                    custom_prompt: custom_prompt || null
+                    custom_prompt: custom_prompt || null,
+                    live_capture_seconds
                 })
             });
 
@@ -286,6 +289,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (cPrompt) cPrompt.value = "";
         const pSingle = document.getElementById("prompt_single_clip");
         if (pSingle) pSingle.checked = true;
+        const lCap = document.getElementById("live_capture_seconds");
+        if (lCap) lCap.value = "180";
 
         // Keep saved Gemini Key if already saved
         const savedKey = localStorage.getItem("gta6_gemini_key");

@@ -1,5 +1,7 @@
 import os
 import re
+import time
+import subprocess
 import logging
 from typing import Dict, Any, Callable, Optional
 import yt_dlp
@@ -35,18 +37,137 @@ class YouTubeDownloader:
                 "fps": info.get("fps", 30),
                 "width": info.get("width"),
                 "height": info.get("height"),
+                "is_live": bool(info.get("is_live", False)),
+                "was_live": bool(info.get("was_live", False)),
             }
+
+    def _probe_duration(self, file_path: str, fallback: float = 0.0) -> float:
+        """Probe exact media duration in seconds using ffprobe."""
+        try:
+            res = subprocess.run(
+                [
+                    "ffprobe", "-v", "error",
+                    "-show_entries", "format=duration",
+                    "-of", "default=noprint_wrappers=1:nokey=1",
+                    file_path
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=10
+            )
+            val = res.stdout.strip()
+            if val:
+                return float(val)
+        except Exception:
+            pass
+        return fallback
+
+    def _download_live_segment(
+        self,
+        url: str,
+        info_dict: Dict[str, Any],
+        quality: str,
+        live_capture_seconds: int = 180,
+        progress_callback: Optional[Callable[[float, str], None]] = None,
+        cancel_check: Optional[Callable[[], bool]] = None,
+        register_process: Optional[Callable[[Any], None]] = None,
+        unregister_process: Optional[Callable[[Any], None]] = None
+    ) -> Dict[str, Any]:
+        """
+        Capture a bounded live-stream window from an active YouTube Live broadcast
+        using yt-dlp stream URLs + FFmpeg so the pipeline never hangs indefinitely.
+        """
+        video_id = info_dict["id"]
+        safe_title = sanitize_filename(info_dict["title"])
+        capture_sec = max(30, min(1800, int(live_capture_seconds or 180)))
+        out_path = os.path.join(self.download_dir, f"{video_id}_live_{int(time.time())}_{safe_title[:25]}.mp4")
+
+        quality_map = {
+            "best": "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bestvideo+bestaudio/best",
+            "4k": "bv*[height<=2160][ext=mp4]+ba[ext=m4a]/bv*[height<=2160]+ba/b[ext=mp4]/best",
+            "1080p": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080][ext=mp4]/best",
+            "720p": "bv*[height<=720][ext=mp4]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720][ext=mp4]/best",
+        }
+        format_str = quality_map.get(str(quality).lower(), quality_map["1080p"])
+
+        if progress_callback:
+            progress_callback(2.0, f"Detected LIVE stream! Resolving {quality} stream URL...")
+
+        with yt_dlp.YoutubeDL({"format": format_str, "quiet": True, "no_warnings": True}) as ydl:
+            stream_info = ydl.extract_info(url, download=False)
+
+        req_formats = stream_info.get("requested_formats")
+        cmd = ["ffmpeg", "-y"]
+        if req_formats and len(req_formats) >= 2:
+            v_url = req_formats[0].get("url")
+            a_url = req_formats[1].get("url")
+            cmd.extend(["-i", v_url, "-i", a_url, "-t", str(capture_sec), "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k"])
+        else:
+            direct_url = stream_info.get("url")
+            if not direct_url:
+                raise RuntimeError("Could not resolve live stream URL from YouTube.")
+            cmd.extend(["-i", direct_url, "-t", str(capture_sec), "-c", "copy"])
+
+        cmd.extend(["-movflags", "+faststart", out_path])
+        logger.info(f"Capturing LIVE stream for {capture_sec}s into {out_path}")
+
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        if register_process:
+            register_process(proc)
+
+        start_ts = time.time()
+        last_report = -1.0
+        try:
+            while proc.poll() is None:
+                if cancel_check and cancel_check():
+                    proc.kill()
+                    raise InterruptedError("Live stream capture stopped by user.")
+                elapsed = time.time() - start_ts
+                pct = min(98.0, (elapsed / float(capture_sec)) * 100.0)
+                if progress_callback and (elapsed - last_report >= 1.5):
+                    last_report = elapsed
+                    progress_callback(pct, f"Capturing LIVE stream ({quality}): {int(elapsed)}s / {capture_sec}s ({pct:.0f}%)")
+                # Safety timeout if stream stalls
+                if elapsed > capture_sec + 90:
+                    proc.kill()
+                    break
+                time.sleep(0.25)
+
+            _, stderr = proc.communicate()
+            if proc.returncode != 0 and not (os.path.exists(out_path) and os.path.getsize(out_path) > 512 * 1024):
+                raise RuntimeError(f"Live stream capture failed: {stderr[-400:] if stderr else 'unknown error'}")
+        finally:
+            if unregister_process:
+                unregister_process(proc)
+
+        actual_dur = self._probe_duration(out_path, fallback=float(capture_sec))
+        if progress_callback:
+            progress_callback(100.0, f"Live capture complete ({actual_dur:.1f}s recorded)!")
+
+        return {
+            "file_path": os.path.abspath(out_path),
+            "video_id": video_id,
+            "title": info_dict["title"],
+            "duration": actual_dur,
+            "thumbnail": info_dict["thumbnail"],
+            "uploader": info_dict["uploader"],
+            "is_live": True,
+        }
 
     def download(
         self,
         url: str,
         quality: str = "1080p",
         progress_callback: Optional[Callable[[float, str], None]] = None,
-        cancel_check: Optional[Callable[[], bool]] = None
+        cancel_check: Optional[Callable[[], bool]] = None,
+        live_capture_seconds: int = 180,
+        register_process: Optional[Callable[[Any], None]] = None,
+        unregister_process: Optional[Callable[[Any], None]] = None
     ) -> Dict[str, Any]:
         """
-        Download YouTube video in specified quality (1080p, 720p, 4k, best).
-        If video file already exists locally in download_dir, skip download.
+        Download YouTube video or capture a bounded window of an active LIVE stream.
+        If VOD file already exists locally in download_dir, skip download.
         """
         if cancel_check and cancel_check():
             raise InterruptedError("Download stopped by user.")
@@ -56,6 +177,18 @@ class YouTubeDownloader:
 
         if cancel_check and cancel_check():
             raise InterruptedError("Download stopped by user.")
+
+        if info_dict.get("is_live"):
+            return self._download_live_segment(
+                url=url,
+                info_dict=info_dict,
+                quality=quality,
+                live_capture_seconds=live_capture_seconds,
+                progress_callback=progress_callback,
+                cancel_check=cancel_check,
+                register_process=register_process,
+                unregister_process=unregister_process
+            )
 
         # Check if video already exists in download directory (exclude partial/temp streams)
         for f in os.listdir(self.download_dir):

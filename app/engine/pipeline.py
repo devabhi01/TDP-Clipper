@@ -53,6 +53,7 @@ class VideoEnginePipeline:
         delete_source: bool = True,
         full_video_series: bool = False,
         custom_prompt: Optional[str] = None,
+        live_capture_seconds: int = 180,
         controller: Optional[Any] = None
     ) -> Dict[str, Any]:
         """
@@ -78,12 +79,15 @@ class VideoEnginePipeline:
         check_cancel()
 
         # 1. Download
-        update(5.0, f"Downloading YouTube video in {video_quality} quality...")
+        update(5.0, f"Downloading YouTube video / stream in {video_quality} quality...")
         dl_res = self.downloader.download(
             url, 
             quality=video_quality, 
             progress_callback=lambda p, m: update(5.0 + (p * 0.25), m),
-            cancel_check=controller.is_cancelled if controller else None
+            cancel_check=controller.is_cancelled if controller else None,
+            live_capture_seconds=live_capture_seconds,
+            register_process=controller.register_process if controller else None,
+            unregister_process=controller.unregister_process if controller else None
         )
         check_cancel()
         video_path = dl_res["file_path"]
@@ -157,7 +161,8 @@ class VideoEnginePipeline:
                     logger.warning(f"Part {c_idx+1} transcription failed: {e}")
 
         elif duration > 600.0:
-            # Long video / stream: locate action peaks first via energy curve (< 1 second)
+            # Long video / completed live stream: locate action peaks first via energy curve (< 1 second)
+            scan_top_k = max(12, effective_num * 3) if (custom_prompt and effective_num > 0) else effective_num
             clip_label = "all possible viral moments" if is_all_clips else f"top {effective_num} viral moments"
             update(40.0, f"Scanning energy dynamics across {int(duration//60)}m stream to locate {clip_label}...")
             candidate_clips = self.viral_finder.find_viral_moments(
@@ -165,8 +170,9 @@ class VideoEnginePipeline:
                 transcription_segments=[],
                 times=times,
                 energy_curve=energy_curve,
-                top_k=effective_num,
-                series_mode=series_mode
+                top_k=scan_top_k,
+                series_mode=series_mode,
+                custom_prompt=custom_prompt
             )
 
             # Transcribe only the selected candidate moments (ultra memory-safe & fast)
@@ -210,7 +216,18 @@ class VideoEnginePipeline:
                     logger.warning(f"Gemini analysis failed: {e}")
 
             if not clips:
-                clips = candidate_clips
+                if custom_prompt and segments:
+                    clips = self.viral_finder.find_viral_moments(
+                        duration=duration,
+                        transcription_segments=segments,
+                        times=times,
+                        energy_curve=energy_curve,
+                        top_k=effective_num,
+                        series_mode=series_mode,
+                        custom_prompt=custom_prompt
+                    )
+                else:
+                    clips = candidate_clips[:effective_num] if effective_num > 0 else candidate_clips
 
         else:
             # Standard video (<= 10 mins): transcribe full audio
