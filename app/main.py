@@ -44,7 +44,7 @@ class JobController:
                     pass
             self.active_processes.clear()
 
-app = FastAPI(title="Viral Shorts Video Engine")
+app = FastAPI(title="TDP Clipper")
 
 # Mount static and templates
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")

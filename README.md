@@ -1,4 +1,4 @@
-# 🎬 Viral Shorts Video Engine (GTA VI & Creator Studio)
+# 🎬 TDP Clipper
 
 An automated video engine running in **Docker** that converts full-length YouTube videos into high-quality, viral **9:16 YouTube Shorts / TikTok / Reels**.
 

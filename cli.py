@@ -10,7 +10,7 @@ logging.basicConfig(
 )
 
 def main():
-    parser = argparse.ArgumentParser(description="YouTube to Viral Shorts Video Engine")
+    parser = argparse.ArgumentParser(description="TDP Clipper — YouTube to Viral Shorts Engine")
     parser.add_argument("--url", type=str, required=True, help="YouTube video URL")
     parser.add_argument("--shorts", type=int, default=None, help="Number of viral shorts to generate (default: 3, or 1 when --prompt is given)")
     parser.add_argument("--prompt", type=str, default=None, help="Custom prompt to guide scene selection and editing (e.g. 'Find the police chase, 1.15x speed, vibrant')")
@@ -46,7 +46,7 @@ def main():
     is_series = args.series or args.full_video_series
 
     print("\n" + "="*60)
-    print("🎬  VIRAL SHORTS VIDEO ENGINE (DOCKER / CLI)  🎬")
+    print("🎬  TDP CLIPPER (DOCKER / CLI)  🎬")
     print(f"🔗 Target URL: {args.url}")
     print(f"⚡ Mode: {args.mode}")
     print(f"✂️  Shorts: {'All Possible Clips' if num_shorts == -1 else f'{num_shorts} Clips'}")
