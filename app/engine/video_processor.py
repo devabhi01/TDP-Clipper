@@ -4,7 +4,7 @@ import threading
 import subprocess
 import logging
 from collections import deque
-from typing import Optional, Callable, Any, Dict
+from typing import Optional, Callable, Any, Dict, List
 from .face_detector import FacecamDetector
 
 logger = logging.getLogger("video_engine.video_processor")
@@ -127,43 +127,69 @@ class VideoProcessor:
                 current_stream = "[base]"
 
         elif mode == "podcast_split":
-            pod_info = self.face_detector.detect_podcast_speakers(video_path, start_time, duration)
-            speakers = pod_info.get("speakers", [])
-            count = pod_info.get("speaker_count", 0)
+            segments = self.face_detector.detect_podcast_segments(video_path, start_time, duration)
 
-            if count >= 3:
-                s1, s2, s3 = speakers[0], speakers[1], speakers[2]
-                filter_complex.append(
-                    f"[0:v]crop={s1['crop_w']}:{s1['crop_h']}:{s1['crop_x']}:{s1['crop_y']},scale=1080:640:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:640[sp1];"
-                    f"[0:v]crop={s2['crop_w']}:{s2['crop_h']}:{s2['crop_x']}:{s2['crop_y']},scale=1080:640:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:640[sp2];"
-                    f"[0:v]crop={s3['crop_w']}:{s3['crop_h']}:{s3['crop_x']}:{s3['crop_y']},scale=1080:640:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:640[sp3];"
-                    f"[sp1][sp2][sp3]vstack=inputs=3[stacked];"
-                    f"[stacked]drawbox=y=637:h=6:color=0x6366f1@0.9:t=fill,drawbox=y=1277:h=6:color=0x6366f1@0.9:t=fill[base]"
+            def _render_podcast_layout(in_streams: List[str], out_label: str, seg: Dict[str, Any], tag: str) -> str:
+                speakers = seg.get("speakers", [])
+                count = seg.get("speaker_count", 0)
+                if count >= 3:
+                    s1, s2, s3 = speakers[0], speakers[1], speakers[2]
+                    return (
+                        f"{in_streams[0]}crop={s1['crop_w']}:{s1['crop_h']}:{s1['crop_x']}:{s1['crop_y']},scale=1080:640:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:640[sp1_{tag}];"
+                        f"{in_streams[1]}crop={s2['crop_w']}:{s2['crop_h']}:{s2['crop_x']}:{s2['crop_y']},scale=1080:640:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:640[sp2_{tag}];"
+                        f"{in_streams[2]}crop={s3['crop_w']}:{s3['crop_h']}:{s3['crop_x']}:{s3['crop_y']},scale=1080:640:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:640[sp3_{tag}];"
+                        f"[sp1_{tag}][sp2_{tag}][sp3_{tag}]vstack=inputs=3,"
+                        f"drawbox=y=637:h=6:color=0x6366f1@0.9:t=fill,drawbox=y=1277:h=6:color=0x6366f1@0.9:t=fill,setsar=1{out_label}"
+                    )
+                if count == 2:
+                    s1, s2 = speakers[0], speakers[1]
+                    return (
+                        f"{in_streams[0]}crop={s1['crop_w']}:{s1['crop_h']}:{s1['crop_x']}:{s1['crop_y']},scale=1080:960:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:960[sp1_{tag}];"
+                        f"{in_streams[1]}crop={s2['crop_w']}:{s2['crop_h']}:{s2['crop_x']}:{s2['crop_y']},scale=1080:960:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:960[sp2_{tag}];"
+                        f"[sp1_{tag}][sp2_{tag}]vstack,drawbox=y=956:h=8:color=0x6366f1@0.9:t=fill,setsar=1{out_label}"
+                    )
+                if count == 1:
+                    s1 = speakers[0]
+                    return (
+                        f"{in_streams[0]}crop={s1['crop_w']}:{s1['crop_h']}:{s1['crop_x']}:{s1['crop_y']},"
+                        f"scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1{out_label}"
+                    )
+                return (
+                    f"{in_streams[0]}scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=25:5[bg_{tag}];"
+                    f"{in_streams[1]}scale=1080:-2:flags=lanczos[fg_{tag}];"
+                    f"[bg_{tag}][fg_{tag}]overlay=(W-w)/2:(H-h)/2,setsar=1{out_label}"
                 )
-                current_stream = "[base]"
-            elif count == 2:
-                s1, s2 = speakers[0], speakers[1]
-                filter_complex.append(
-                    f"[0:v]crop={s1['crop_w']}:{s1['crop_h']}:{s1['crop_x']}:{s1['crop_y']},scale=1080:960:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:960[sp1];"
-                    f"[0:v]crop={s2['crop_w']}:{s2['crop_h']}:{s2['crop_x']}:{s2['crop_y']},scale=1080:960:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:960[sp2];"
-                    f"[sp1][sp2]vstack[stacked];"
-                    f"[stacked]drawbox=y=956:h=8:color=0x6366f1@0.9:t=fill[base]"
-                )
-                current_stream = "[base]"
-            elif count == 1:
-                s1 = speakers[0]
-                filter_complex.append(
-                    f"[0:v]crop={s1['crop_w']}:{s1['crop_h']}:{s1['crop_x']}:{s1['crop_y']},scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920[base]"
-                )
-                current_stream = "[base]"
+
+            if len(segments) <= 1:
+                seg0 = segments[0] if segments else {"speaker_count": 0, "speakers": []}
+                if seg0.get("speaker_count", 0) == 0:
+                    logger.info("No podcast speakers detected. Falling back to blurred backdrop mode.")
+                filter_complex.append(_render_podcast_layout(["[0:v]", "[0:v]", "[0:v]"], "[base]", seg0, "0"))
             else:
-                logger.info("No podcast speakers detected. Falling back to blurred backdrop mode.")
-                filter_complex.append(
-                    "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=25:5[bg];"
-                    "[0:v]scale=1080:-2:flags=lanczos[fg];"
-                    "[bg][fg]overlay=(W-w)/2:(H-h)/2[base]"
-                )
-                current_stream = "[base]"
+                n_seg = len(segments)
+                split_labels = "".join(f"[ps_{i}]" for i in range(n_seg))
+                filter_complex.append(f"[0:v]split={n_seg}{split_labels}")
+                seg_outs = []
+                for i, seg in enumerate(segments):
+                    cnt = seg.get("speaker_count", 0)
+                    trim_str = (
+                        f"trim=start={seg['start']:.3f},setpts=PTS-STARTPTS"
+                        if i == n_seg - 1
+                        else f"trim=start={seg['start']:.3f}:end={seg['end']:.3f},setpts=PTS-STARTPTS"
+                    )
+                    need_streams = 3 if cnt >= 3 else (2 if cnt in (0, 2) else 1)
+                    if need_streams == 1:
+                        filter_complex.append(f"[ps_{i}]{trim_str}[pt_{i}]")
+                        in_list = [f"[pt_{i}]"]
+                    else:
+                        sub_labels = [f"[pt_{i}_{k}]" for k in range(need_streams)]
+                        filter_complex.append(f"[ps_{i}]{trim_str},split={need_streams}{''.join(sub_labels)}")
+                        in_list = sub_labels
+                    out_lbl = f"[pseg_{i}]"
+                    filter_complex.append(_render_podcast_layout(in_list, out_lbl, seg, str(i)))
+                    seg_outs.append(out_lbl)
+                filter_complex.append(f"{''.join(seg_outs)}concat=n={n_seg}:v=1:a=0[base]")
+            current_stream = "[base]"
 
         elif mode == "crop_center":
             filter_complex.append(

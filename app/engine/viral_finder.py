@@ -27,7 +27,7 @@ ACTION_TRIGGERS = {
     "5 star", "wanted", "bounty", "sniper", "headshot", "clutch", "ace", "kill", "killed", "died",
     "escape", "escaped", "glitch", "hack", "fastest", "record", "money", "million", "billion",
     "rich", "speed", "drift", "jump", "ramp", "exploded", "explosion", "destroyed", "chase",
-    "trap", "weapon", "myth", "busted myth", "gta", "gta6", "mission", "level", "boss",
+    "trap", "weapon", "myth", "busted myth", "mission", "level", "boss",
     # Hindi / Hinglish action
     "gaadi", "police", "paisa", "loot", "maar", "goli", "bachao", "udao", "bomb", "blast",
     "hacker", "cheat code", "gaddi", "thoko", "pakad", "chor", "speed", "stunt"

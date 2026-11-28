@@ -26,39 +26,70 @@ document.addEventListener("DOMContentLoaded", () => {
     let customFacecam = null;
     const renderedShortKeys = new Set();
 
-    // Load saved Gemini Key from localStorage if present
-    if (geminiInput) {
-        const savedKey = localStorage.getItem("gta6_gemini_key");
-        if (savedKey) geminiInput.value = savedKey;
+    // Load saved Gemini Key from localStorage & wire API Config Modal
+    const apiConfigBtn = document.getElementById("apiConfigBtn");
+    const apiConfigLabel = document.getElementById("apiConfigLabel");
+    const apiConfigModal = document.getElementById("apiConfigModal");
+    const apiConfigCloseX = document.getElementById("apiConfigCloseX");
+    const apiConfigCancelBtn = document.getElementById("apiConfigCancelBtn");
+    const apiConfigSaveBtn = document.getElementById("apiConfigSaveBtn");
+    const apiConfigClearBtn = document.getElementById("apiConfigClearBtn");
 
-        geminiInput.addEventListener("change", () => {
-            if (geminiInput.value.trim()) {
-                localStorage.setItem("gta6_gemini_key", geminiInput.value.trim());
-            } else {
-                localStorage.removeItem("gta6_gemini_key");
-            }
-        });
+    function syncApiConfigBadge() {
+        const hasKey = Boolean(localStorage.getItem("tdpclipper_gemini_key"));
+        if (apiConfigLabel) {
+            apiConfigLabel.textContent = hasKey ? "API Key Saved" : "API Config";
+        }
+        if (apiConfigBtn) {
+            apiConfigBtn.style.borderColor = hasKey ? "rgba(16, 185, 129, 0.55)" : "";
+            apiConfigBtn.style.color = hasKey ? "#6ee7b7" : "";
+        }
     }
 
-    // Load saved YouTube Auto-Upload status & sync header badge
-    const autoUploadCheck = document.getElementById("auto_upload");
-    const ytNavLabel = document.getElementById("ytNavLabel");
-    fetch("/api/youtube/config")
-        .then(r => r.json())
-        .then(cfg => {
-            if (autoUploadCheck && cfg.settings) {
-                autoUploadCheck.checked = Boolean(cfg.settings.auto_upload);
+    if (geminiInput) {
+        const savedKey = localStorage.getItem("tdpclipper_gemini_key");
+        if (savedKey) geminiInput.value = savedKey;
+    }
+    syncApiConfigBadge();
+
+    function closeApiModal() {
+        if (apiConfigModal) apiConfigModal.classList.add("hidden");
+    }
+
+    if (apiConfigBtn && apiConfigModal) {
+        apiConfigBtn.addEventListener("click", () => {
+            const savedKey = localStorage.getItem("tdpclipper_gemini_key") || "";
+            if (geminiInput) geminiInput.value = savedKey;
+            apiConfigModal.classList.remove("hidden");
+            if (geminiInput) geminiInput.focus();
+        });
+    }
+    if (apiConfigCloseX) apiConfigCloseX.addEventListener("click", closeApiModal);
+    if (apiConfigCancelBtn) apiConfigCancelBtn.addEventListener("click", closeApiModal);
+    if (apiConfigModal) {
+        apiConfigModal.addEventListener("click", (e) => {
+            if (e.target === apiConfigModal) closeApiModal();
+        });
+    }
+    if (apiConfigSaveBtn) {
+        apiConfigSaveBtn.addEventListener("click", () => {
+            const val = geminiInput ? geminiInput.value.trim() : "";
+            if (val) {
+                localStorage.setItem("tdpclipper_gemini_key", val);
+            } else {
+                localStorage.removeItem("tdpclipper_gemini_key");
             }
-            if (ytNavLabel && cfg.connected && cfg.channel) {
-                ytNavLabel.textContent = `YouTube: ${cfg.channel.title}`;
-                const navBtn = document.getElementById("ytNavBtn");
-                if (navBtn) {
-                    navBtn.style.borderColor = "rgba(16, 185, 129, 0.5)";
-                    navBtn.style.color = "#6ee7b7";
-                }
-            }
-        })
-        .catch(() => {});
+            syncApiConfigBadge();
+            closeApiModal();
+        });
+    }
+    if (apiConfigClearBtn) {
+        apiConfigClearBtn.addEventListener("click", () => {
+            if (geminiInput) geminiInput.value = "";
+            localStorage.removeItem("tdpclipper_gemini_key");
+            syncApiConfigBadge();
+        });
+    }
 
     const seriesCheck = document.getElementById("series_mode");
     const seriesContainer = document.getElementById("seriesTitleContainer");
@@ -350,7 +381,7 @@ document.addEventListener("DOMContentLoaded", () => {
         clearCustomFacecam();
 
         // Keep saved Gemini Key if already saved
-        const savedKey = localStorage.getItem("gta6_gemini_key");
+        const savedKey = localStorage.getItem("tdpclipper_gemini_key");
         if (savedKey && geminiInput) geminiInput.value = savedKey;
 
         // Reset Monitor States
@@ -507,48 +538,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     <a href="/api/download/${s.filename}" class="btn-download" download>
                         📥 Download High Quality Short (1080x1920)
                     </a>
-
-                    ${s.youtube_url ? `
-                    <a href="${s.youtube_url}" target="_blank" class="btn-primary" style="margin-top: 8px; text-decoration: none; background: linear-gradient(135deg, #10b981 0%, #059669 100%);">
-                        ✅ Uploaded on YouTube (${s.youtube_privacy || 'private'})
-                    </a>
-                    ` : `
-                    <button type="button" class="btn-primary yt-card-upload-btn" style="margin-top: 8px; background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);">
-                        📤 Upload to YouTube
-                    </button>
-                    `}
                 </div>
             `;
-
-            const ytBtn = card.querySelector(".yt-card-upload-btn");
-            if (ytBtn) {
-                ytBtn.addEventListener("click", async () => {
-                    ytBtn.disabled = true;
-                    ytBtn.textContent = "⏳ Uploading to YouTube...";
-                    try {
-                        const upResp = await fetch("/api/youtube/upload-clip", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                                video_path: s.file_path || s.filename,
-                                title: s.title,
-                                description: s.description || "",
-                                tags: s.tags || [],
-                                category_id: s.youtube_category_id || "20",
-                                thumbnail_path: s.absolute_thumbnail_path || null,
-                                meta_path: s.absolute_metadata_path || null,
-                            }),
-                        });
-                        const upData = await upResp.json();
-                        if (!upResp.ok) throw new Error(upData.detail || "Upload failed");
-                        ytBtn.outerHTML = `<a href="${upData.shorts_url}" target="_blank" class="btn-primary" style="margin-top: 8px; text-decoration: none; background: linear-gradient(135deg, #10b981 0%, #059669 100%);">✅ Uploaded: ${upData.shorts_url}</a>`;
-                    } catch (err) {
-                        ytBtn.disabled = false;
-                        ytBtn.textContent = "❌ Upload Failed (Configure /youtube)";
-                        alert("YouTube Upload Error: " + err.message + "\n\nOpen /youtube to connect your channel first.");
-                    }
-                });
-            }
 
             shortsGrid.prepend(card);
         });

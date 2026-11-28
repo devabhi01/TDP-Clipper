@@ -13,7 +13,7 @@ An automated video engine running in **Docker** that converts full-length YouTub
    - **Viral Metadata Auto-Generation**: Automatically drafts:
      - 🏷️ **Click-Worthy Viral Titles** with high-CTR emojis.
      - 📝 **Engaging Video Descriptions** with hooks and call-to-actions.
-     - 🏷️ **Trending Hashtags** (`#Shorts`, `#GTA6`, `#Gaming`, etc.).
+     - 🏷️ **Trending Hashtags** (`#Shorts`, `#TDPClipper`, `#Viral`, etc.).
      - 🖼️ **Eye-Catching Thumbnails** with bold yellow/black headline text extracted from peak moments.
    - **Offline Fallback**: If no Gemini API key is provided, the engine seamlessly uses local RMS audio volume dynamics + Whisper word timestamps.
 3. **Smart 9:16 Shorts Framing**

@@ -302,6 +302,215 @@ class FacecamDetector:
             "confidence": round(unique_hits / max(1, num_samples), 2),
         }
 
+    def _detect_fullframe_faces(
+        self,
+        enhanced_gray: np.ndarray,
+        width: int,
+        height: int,
+    ) -> List[Tuple[int, int, int, int]]:
+        """Run full-frame Haar face detection and deduplicate/filter background outliers."""
+        max_face_px = int(height * 0.55)
+        min_px = max(28, int(height * 0.045))
+        candidates: List[Tuple[int, int, int, int]] = []
+
+        for _, clf in self.cascades[:2]:
+            faces = clf.detectMultiScale(
+                enhanced_gray,
+                scaleFactor=1.1,
+                minNeighbors=5,
+                minSize=(min_px, min_px),
+                maxSize=(max_face_px, max_face_px),
+            )
+            for (fx, fy, fw, fh) in faces:
+                candidates.append((int(fx), int(fy), int(fw), int(fh)))
+
+        deduped: List[Tuple[int, int, int, int]] = []
+        for (fx, fy, fw, fh) in candidates:
+            fcx, fcy = fx + fw / 2.0, fy + fh / 2.0
+            if not any(
+                abs(fcx - (dx + dw / 2.0)) < width * 0.06 and abs(fcy - (dy + dh / 2.0)) < height * 0.06
+                for (dx, dy, dw, dh) in deduped
+            ):
+                deduped.append((fx, fy, fw, fh))
+
+        if deduped:
+            max_h = max(fh for (_, _, _, fh) in deduped)
+            deduped = [b for b in deduped if b[3] >= max_h * 0.45]
+
+        return deduped
+
+    def _cluster_shot_speakers(
+        self,
+        shot_frames: List[Dict[str, Any]],
+        width: int,
+        height: int,
+        max_speakers: int = 3,
+    ) -> Dict[str, Any]:
+        """Determine speaker count (0-3) and crop boxes for a single contiguous camera shot."""
+        if not shot_frames:
+            return {"speaker_count": 0, "speakers": []}
+
+        # Max simultaneous faces seen in any frame of this shot caps speaker_count
+        # so movement or brief angle shifts never inflate a 2-person shot to 3 bands.
+        frame_counts = sorted(len(fr["faces"]) for fr in shot_frames)
+        co_occurring_cap = frame_counts[int(len(frame_counts) * 0.75)] if frame_counts else 0
+        if co_occurring_cap <= 0:
+            return {"speaker_count": 0, "speakers": []}
+
+        clusters: List[List[Dict[str, Any]]] = []
+        cluster_threshold = max(width, height) * 0.12
+        for fr_idx, fr in enumerate(shot_frames):
+            for (x, y, w, h) in fr["faces"]:
+                cx, cy = float(x + w / 2.0), float(y + h / 2.0)
+                face = {"frame_idx": fr_idx, "x": x, "y": y, "w": w, "h": h, "cx": cx, "cy": cy}
+                matched = False
+                for c in clusters:
+                    avg_cx = sum(f["cx"] for f in c) / len(c)
+                    avg_cy = sum(f["cy"] for f in c) / len(c)
+                    if np.hypot(cx - avg_cx, cy - avg_cy) < cluster_threshold:
+                        c.append(face)
+                        matched = True
+                        break
+                if not matched:
+                    clusters.append([face])
+
+        min_hits = 2 if len(shot_frames) >= 4 else 1
+        valid = [c for c in clusters if len(set(f["frame_idx"] for f in c)) >= min_hits]
+        if not valid:
+            valid = [max(clusters, key=len)]
+
+        valid.sort(key=lambda c: len(set(f["frame_idx"] for f in c)), reverse=True)
+        chosen = valid[:min(max_speakers, co_occurring_cap)]
+        chosen.sort(key=lambda c: float(np.median([f["cx"] for f in c])))
+
+        count = len(chosen)
+        if count >= 3:
+            target_ratio, min_h_frac = 1080.0 / 640.0, 0.45
+        elif count == 2:
+            target_ratio, min_h_frac = 1080.0 / 960.0, 0.42
+        else:
+            target_ratio, min_h_frac = 1080.0 / 1920.0, 0.70
+
+        speakers = [
+            self._build_crop_box(
+                int(np.median([f["cx"] for f in c])),
+                int(np.median([f["cy"] for f in c])),
+                int(np.median([f["h"] for f in c])),
+                width,
+                height,
+                target_ratio=target_ratio,
+                min_height_frac=min_h_frac,
+                head_top_ratio=0.38,
+            )
+            for c in chosen
+        ]
+        return {"speaker_count": count, "speakers": speakers}
+
+    def detect_podcast_segments(
+        self,
+        video_path: str,
+        start_time: float,
+        duration: float,
+        max_speakers: int = 3,
+    ) -> List[Dict[str, Any]]:
+        """
+        Detect scene/camera cuts in a podcast clip and return contiguous timeline segments
+        with per-shot speaker count (0, 1, 2, or 3) and crop boxes.
+        """
+        cap = cv2.VideoCapture(video_path)
+        if not cap.isOpened():
+            logger.error(f"Cannot open video for podcast detection: {video_path}")
+            return [{"start": 0.0, "end": duration, "speaker_count": 0, "speakers": []}]
+
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+        if width <= 0 or height <= 0 or duration <= 0:
+            cap.release()
+            return [{"start": 0.0, "end": max(0.1, duration), "speaker_count": 0, "speakers": []}]
+
+        num_samples = min(48, max(8, int(round(duration / 0.5))))
+        t_offsets = np.linspace(min(0.25, duration * 0.05), max(0.25, duration - min(0.25, duration * 0.05)), num_samples)
+
+        samples: List[Dict[str, Any]] = []
+        for t_rel in t_offsets:
+            frame_no = int((start_time + float(t_rel)) * fps)
+            if total_frames > 0 and frame_no >= total_frames:
+                continue
+            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_no)
+            ret, frame = cap.read()
+            if not ret or frame is None:
+                continue
+
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            thumb = cv2.resize(gray, (64, 36)).astype(np.float32)
+            enhanced = self.clahe.apply(gray)
+            faces = self._detect_fullframe_faces(enhanced, width, height)
+            samples.append({"t": float(t_rel), "thumb": thumb, "faces": faces})
+
+        cap.release()
+
+        if not samples:
+            return [{"start": 0.0, "end": duration, "speaker_count": 0, "speakers": []}]
+
+        # Split into shots at visual scene cuts (thumbnail MAD > 18.0)
+        shots: List[List[Dict[str, Any]]] = [[samples[0]]]
+        for s in samples[1:]:
+            prev = shots[-1][-1]
+            mad = float(np.mean(np.abs(s["thumb"] - prev["thumb"])))
+            if mad > 18.0:
+                shots.append([s])
+            else:
+                shots[-1].append(s)
+
+        # Build time-bounded segments
+        segments: List[Dict[str, Any]] = []
+        for idx, shot in enumerate(shots):
+            t0 = 0.0 if idx == 0 else (shots[idx - 1][-1]["t"] + shot[0]["t"]) / 2.0
+            t1 = duration if idx == len(shots) - 1 else (shot[-1]["t"] + shots[idx + 1][0]["t"]) / 2.0
+            info = self._cluster_shot_speakers(shot, width, height, max_speakers=max_speakers)
+            segments.append({"start": round(t0, 3), "end": round(t1, 3), **info})
+
+        # Merge ultra-short (<1.0s) flicker segments into neighbor, and merge identical adjacent layouts
+        merged: List[Dict[str, Any]] = []
+        for seg in segments:
+            if merged and (seg["end"] - seg["start"]) < 1.0:
+                merged[-1]["end"] = seg["end"]
+                continue
+            if merged and self._same_podcast_layout(merged[-1], seg, width):
+                merged[-1]["end"] = seg["end"]
+                continue
+            merged.append(seg)
+
+        if merged and (merged[0]["end"] - merged[0]["start"]) < 1.0 and len(merged) > 1:
+            merged[1]["start"] = 0.0
+            merged.pop(0)
+
+        if merged:
+            merged[0]["start"] = 0.0
+            merged[-1]["end"] = round(duration, 3)
+
+        logger.info(
+            "Detected %d podcast segment(s): %s",
+            len(merged),
+            [(s["start"], s["end"], s["speaker_count"]) for s in merged],
+        )
+        return merged
+
+    @staticmethod
+    def _same_podcast_layout(a: Dict[str, Any], b: Dict[str, Any], width: int) -> bool:
+        if a["speaker_count"] != b["speaker_count"]:
+            return False
+        if a["speaker_count"] == 0:
+            return True
+        tol = width * 0.08
+        return all(
+            abs(sa["crop_x"] - sb["crop_x"]) <= tol and abs(sa["crop_w"] - sb["crop_w"]) <= tol
+            for sa, sb in zip(a["speakers"], b["speakers"])
+        )
+
     def detect_podcast_speakers(
         self,
         video_path: str,
@@ -314,45 +523,8 @@ class FacecamDetector:
         Detect 1, 2, or 3 distinct speakers in a podcast / interview / multi-cam video
         and return properly proportioned crop boxes for stacked vertical 9:16 framing.
         """
-        width, height, clusters = self._sample_and_cluster_faces(
-            video_path, start_time, duration, num_samples=num_samples
-        )
-        if not clusters or width <= 0 or height <= 0:
+        segs = self.detect_podcast_segments(video_path, start_time, duration, max_speakers=max_speakers)
+        best = max(segs, key=lambda s: (s["speaker_count"] > 0, s["end"] - s["start"]))
+        if best["speaker_count"] == 0:
             return {"detected": False, "speaker_count": 0, "speakers": []}
-
-        # Keep clusters seen in >= 2 distinct frames (or top cluster if only 1 frame hit)
-        valid = [c for c in clusters if len(set(f["frame_idx"] for f in c)) >= 2]
-        if not valid:
-            valid = [max(clusters, key=len)]
-
-        # Sort by detection count descending, take up to max_speakers, then sort left-to-right
-        valid.sort(key=lambda c: len(set(f["frame_idx"] for f in c)), reverse=True)
-        chosen = valid[:max_speakers]
-        chosen.sort(key=lambda c: float(np.median([f["cx"] for f in c])))
-
-        count = len(chosen)
-        if count == 3:
-            target_ratio = 1080.0 / 640.0  # 3 stacked bands of 1080x640
-            min_h_frac = 0.45
-        elif count == 2:
-            target_ratio = 1080.0 / 960.0  # 2 stacked bands of 1080x960
-            min_h_frac = 0.42
-        else:
-            target_ratio = 1080.0 / 1920.0  # Full 9:16 single speaker center track
-            min_h_frac = 0.70
-
-        speakers = []
-        for c in chosen:
-            med_cx = int(np.median([f["cx"] for f in c]))
-            med_cy = int(np.median([f["cy"] for f in c]))
-            med_h = int(np.median([f["h"] for f in c]))
-            box = self._build_crop_box(
-                med_cx, med_cy, med_h, width, height,
-                target_ratio=target_ratio,
-                min_height_frac=min_h_frac,
-                head_top_ratio=0.38
-            )
-            speakers.append(box)
-
-        logger.info(f"Detected {count} podcast speaker(s): {speakers}")
-        return {"detected": True, "speaker_count": count, "speakers": speakers}
+        return {"detected": True, "speaker_count": best["speaker_count"], "speakers": best["speakers"]}

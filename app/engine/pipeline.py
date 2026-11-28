@@ -338,8 +338,6 @@ class VideoEnginePipeline:
         ]
         niche_tags = []
         combined_ctx = f"{title} {custom_prompt or ''}".lower()
-        if any(k in combined_ctx for k in ["gta6", "gta 6", "gta vi", "gta"]):
-            niche_tags.extend(["#GTA6", "#GTAVI"])
         if framing_mode == "podcast_split" or "podcast" in combined_ctx:
             niche_tags.extend(["#Podcast", "#PodcastClips"])
         else:

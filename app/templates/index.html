@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TDP Clipper | Docker Studio</title>
+    <title>TDP Clipper</title>
     <link rel="stylesheet" href="/static/css/style.css">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
@@ -12,15 +12,15 @@
         <!-- Header -->
         <header class="header">
             <div class="logo-group">
-                <span class="badge">DOCKER ENGINE</span>
-                <h1>⚡ Viral Shorts Video Engine</h1>
-                <p class="subtitle">AI clipping, live stream chunking, 9:16 framing, animated captions &amp; YouTube auto-upload</p>
+                <span class="badge">THE DEV PRIDE TECHNOLOGY</span>
+                <h1>⚡TDP Clipper | Video Engine</h1>
+                <p class="subtitle">AI clipping, live stream cliping, 9:16 framing, animated captions </p>
             </div>
             <div class="header-status" style="display: flex; align-items: center; gap: 14px;">
-                <a href="/youtube" id="ytNavBtn" class="btn-stop" style="text-decoration: none; padding: 9px 16px; font-size: 0.88rem;">
-                    <span>▶</span>
-                    <span id="ytNavLabel">YouTube Upload &amp; Config</span>
-                </a>
+                <button type="button" id="apiConfigBtn" class="btn-stop" style="padding: 8px 14px; font-size: 0.86rem; display: flex; align-items: center; gap: 6px; cursor: pointer;" title="Configure API Keys">
+                    <span>&#9881;&#65039;</span>
+                    <span id="apiConfigLabel">API Config</span>
+                </button>
                 <div style="display: flex; align-items: center; gap: 8px;">
                     <span class="status-dot"></span>
                     <span class="status-text">Online</span>
@@ -210,23 +210,10 @@
                             </div>
                         </div>
 
-                        <!-- Gemini Key -->
-                        <div class="form-group">
-                            <label for="gemini_api_key">
-                                <span>✨ Google Gemini API Key</span>
-                                <span class="optional-tag">Optional AI</span>
-                            </label>
-                            <input type="password" id="gemini_api_key" name="gemini_api_key" placeholder="AIzaSy... (blank = offline heuristics)" autocomplete="off">
-                        </div>
-
-                        <!-- Cleanup & YouTube Auto-Upload -->
+                        <!-- Cleanup -->
                         <div class="inline-check">
                             <input type="checkbox" id="delete_source" name="delete_source" checked>
                             <label for="delete_source">🧹 Auto-delete downloaded source files after clipping</label>
-                        </div>
-                        <div class="inline-check">
-                            <input type="checkbox" id="auto_upload" name="auto_upload">
-                            <label for="auto_upload">📤 Auto-upload Shorts to YouTube (<a href="/youtube" style="color: #818cf8; text-decoration: underline;">Configure</a>)</label>
                         </div>
                     </details>
 
@@ -353,6 +340,33 @@
                 <div style="display: flex; gap: 10px;">
                     <button type="button" id="fcCancelBtn" class="btn-start-fresh">Cancel</button>
                     <button type="button" id="fcApplyBtn" class="btn-primary" style="margin-top: 0; padding: 10px 20px;">? Lock Facecam Box</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- API Key Configuration Modal -->
+    <div id="apiConfigModal" class="fc-modal hidden">
+        <div class="fc-modal-card" style="max-width: 520px;">
+            <div class="fc-modal-header">
+                <h3>&#9881;&#65039; API Key Configuration</h3>
+                <button type="button" id="apiConfigCloseX" class="btn-copy" style="font-size: 1rem;">&times;</button>
+            </div>
+            <p class="fc-modal-sub">Save your Google Gemini API key locally in your browser. Leave blank to use offline heuristics.</p>
+
+            <div class="form-group" style="margin-top: 12px;">
+                <label for="gemini_api_key">
+                    <span>Google Gemini API Key</span>
+                    <span class="optional-tag">Optional AI</span>
+                </label>
+                <input type="password" id="gemini_api_key" name="gemini_api_key" placeholder="AIzaSy... (blank = offline heuristics)" autocomplete="off">
+            </div>
+
+            <div class="fc-modal-actions" style="margin-top: 18px;">
+                <button type="button" id="apiConfigClearBtn" class="btn-start-fresh">Clear Key</button>
+                <div style="display: flex; gap: 10px;">
+                    <button type="button" id="apiConfigCancelBtn" class="btn-start-fresh">Cancel</button>
+                    <button type="button" id="apiConfigSaveBtn" class="btn-primary" style="margin-top: 0; padding: 10px 20px;">Save API Key</button>
                 </div>
             </div>
         </div>

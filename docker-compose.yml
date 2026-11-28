@@ -3,8 +3,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: viral-shorts-video-engine:latest
-    container_name: gta6_shorts_engine
+    image: tdpclipper:latest
+    container_name: tdpclipper
     restart: unless-stopped
     ports:
       - "8000:8000"

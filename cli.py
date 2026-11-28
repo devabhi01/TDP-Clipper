@@ -20,7 +20,7 @@ def main():
     parser.add_argument("--no-captions", dest="burn_captions", action="store_false", help="Disable subtitles / export clean video without captions")
     parser.add_argument("--caption-position", type=str, default="near_facecam", choices=["near_facecam", "middle", "bottom"], help="Caption position relative to video and facecam")
     parser.add_argument("--series", action="store_true", help="Enable episodic Series Mode (Part 1, Part 2, ... with story ordering & badge)")
-    parser.add_argument("--series-title", type=str, default=None, help="Custom title for the series (e.g. 'GTA 6 Walkthrough')")
+    parser.add_argument("--series-title", type=str, default=None, help="Custom title for the series (e.g. 'TDPClipper Highlights')")
     parser.add_argument("--full-video-series", action="store_true", help="Partition entire video from 0:00 to end into continuous episodic Series (Part 1 to End)")
     parser.add_argument("--all-clips", action="store_true", help="Generate all possible non-overlapping viral moments across the video")
     parser.add_argument("--quality", type=str, default="1080p", choices=["best", "1080p", "720p", "4k"], help="Download video quality (default: 1080p)")

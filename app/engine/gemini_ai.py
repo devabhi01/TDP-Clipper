@@ -88,7 +88,7 @@ CRITICAL RULES FOR 2026 YOUTUBE SHORTS ALGORITHM & PEAK RETENTION:
 4. ORIGINALITY & VALUE-ADD FRAMING: To align with YouTube's 2026 originality standards, prioritize moments with strong creator personality, unique reactions, or commentary rather than passive/repetitive footage. When helpful for context, populate edit_plan.hook_overlay with a short 2-5 word framing hook.
 5. CLEAN BOUNDARIES: Do NOT cut mid-sentence or mid-word. Start right as the reaction/thought begins, and end cleanly right after the punchline, climax, or natural loop-back point.
 6. MULTILINGUAL & SLANG UNDERSTANDING: Fully recognize gaming slang and reactions in English, Hindi, and Hinglish (e.g. "bhai", "op", "khatam", "bhenchod", "mar gaya", "clutch", "headshot", "wtf", "no way").
-7. HONEST HIGH-WATCH-TIME-SHARE TITLES (NO EMPTY CLICKBAIT): Create punchy titles (under 50 chars) with power words, curiosity gaps, and 1-2 emojis that accurately reflect the payoff so viewers do not bounce early (e.g. "HE REALLY TRIED THIS IN GTA 6?! 💀", "THE MOST ILLEGAL CAR IN GTA 6 🏎️💨").
+7. HONEST HIGH-WATCH-TIME-SHARE TITLES (NO EMPTY CLICKBAIT): Create punchy titles (under 50 chars) with power words, curiosity gaps, and 1-2 emojis that accurately reflect the payoff so viewers do not bounce early (e.g. "HE REALLY TRIED THIS?! 💀", "THE MOST UNEXPECTED TWIST 🤯🔥").
 8. HIGH-ENGAGEMENT DESCRIPTIONS & TARGETED HASHTAGS:
    - Write a 3-line description: (1) punchy curiosity hook referencing what happens in the clip, (2) brief context + shoutout/series note, (3) comment-bait CTA question ("What would you do? 👇") followed by relevant hashtags.
    - Generate 6 to 9 targeted hashtags mixing broad discovery tags (#Shorts #YouTubeShorts #Viral) with specific game/creator/topic tags extracted from the video title and clip content.
@@ -100,9 +100,9 @@ Provide your response strictly as valid JSON in the following format:
     {{
       "start": 12.5,
       "end": 48.0,
-      "title": "{"[Part 1] " if series_mode else ""}HE REALLY DID THIS IN GTA 6?! 😱",
+      "title": "{"[Part 1] " if series_mode else ""}HE REALLY DID THIS?! 😱",
       "description": "Watch this insane moment where everything went crazy! What would you do in this situation? Let me know in the comments! 👇",
-      "hashtags": ["#Shorts", "#GTA6", "#Gaming", "#Viral", "#Gamer", "#FunnyMoments"],
+      "hashtags": ["#Shorts", "#TDPClipper", "#Viral", "#Trending", "#Clips", "#Moments"],
       "thumbnail_timestamp": 25.0,
       "thumbnail_headline": "{"PART 1: " if series_mode else ""}NO WAY HE DID THIS!",
       "thumbnail_style": "gaming_hype",
