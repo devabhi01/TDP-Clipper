@@ -118,14 +118,20 @@
                     </div>
 
                     <div class="form-group" style="margin-bottom: 10px;">
-                        <label for="live_capture_seconds">🔴 Live Stream Capture Window (for active LIVE links only)</label>
+                        <label for="live_capture_seconds">🔴 Live Stream Chunk Size (for active LIVE links)</label>
                         <select id="live_capture_seconds" name="live_capture_seconds">
-                            <option value="60">⚡ 1 Minute Live Buffer</option>
-                            <option value="180" selected>🎯 3 Minutes Live Buffer (Recommended)</option>
-                            <option value="300">🔥 5 Minutes Live Buffer</option>
-                            <option value="600">🏆 10 Minutes Live Buffer</option>
+                            <option value="60">🧪 1 Minute Chunks (Fast Test)</option>
+                            <option value="180">⚡ 3 Minute Chunks</option>
+                            <option value="300" selected>🎯 5 Minute Chunks (Recommended)</option>
+                            <option value="600">🔥 10 Minute Chunks</option>
                         </select>
                         <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
+                            <input type="checkbox" id="live_continuous" name="live_continuous" checked style="width: 16px; height: 16px; accent-color: #ef4444; cursor: pointer;">
+                            <label for="live_continuous" style="font-size: 0.85rem; color: #cbd5e1; cursor: pointer; margin-bottom: 0;">
+                                ♾️ <strong>Continuous Live Mode</strong> (Record &amp; clip side-by-side until stream ends, auto-delete each chunk)
+                            </label>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 8px; margin-top: 6px;">
                             <input type="checkbox" id="use_live_chat" name="use_live_chat" checked style="width: 16px; height: 16px; accent-color: #ef4444; cursor: pointer;">
                             <label for="use_live_chat" style="font-size: 0.85rem; color: #cbd5e1; cursor: pointer; margin-bottom: 0;">
                                 💬 <strong>Read Live Chat Replay</strong> to detect hype spikes &amp; viewer reactions for clips

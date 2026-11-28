@@ -70,11 +70,12 @@ class YouTubeDownloader:
         url: str,
         info_dict: Dict[str, Any],
         quality: str,
-        live_capture_seconds: int = 180,
+        live_capture_seconds: int = 300,
         progress_callback: Optional[Callable[[float, str], None]] = None,
         cancel_check: Optional[Callable[[], bool]] = None,
         register_process: Optional[Callable[[Any], None]] = None,
-        unregister_process: Optional[Callable[[Any], None]] = None
+        unregister_process: Optional[Callable[[Any], None]] = None,
+        chunk_idx: Optional[int] = None
     ) -> Dict[str, Any]:
         """
         Capture a bounded live-stream window from an active YouTube Live broadcast
@@ -82,8 +83,9 @@ class YouTubeDownloader:
         """
         video_id = info_dict["id"]
         safe_title = sanitize_filename(info_dict["title"])
-        capture_sec = max(30, min(1800, int(live_capture_seconds or 180)))
-        out_path = os.path.join(self.download_dir, f"{video_id}_live_{int(time.time())}_{safe_title[:25]}.mp4")
+        capture_sec = max(30, min(1800, int(live_capture_seconds or 300)))
+        chunk_tag = f"c{chunk_idx:03d}_" if chunk_idx is not None else ""
+        out_path = os.path.join(self.download_dir, f"{video_id}_live_{chunk_tag}{int(time.time())}_{safe_title[:20]}.mp4")
 
         # Prefer single muxed HLS live stream to avoid dual-playlist deadlocks
         live_quality_map = {
@@ -143,7 +145,8 @@ class YouTubeDownloader:
                 pct = min(98.0, (elapsed / float(capture_sec)) * 100.0)
                 if progress_callback and (elapsed - last_report >= 1.5):
                     last_report = elapsed
-                    progress_callback(pct, f"Capturing LIVE stream ({quality}): {int(elapsed)}s / {capture_sec}s ({pct:.0f}%)")
+                    lbl = f"Chunk #{chunk_idx}" if chunk_idx is not None else "LIVE stream"
+                    progress_callback(pct, f"Capturing {lbl} ({quality}): {int(elapsed)}s / {capture_sec}s ({pct:.0f}%)")
                 # Safety timeout if stream stalls
                 if elapsed > capture_sec + 90:
                     proc.terminate()
@@ -176,6 +179,31 @@ class YouTubeDownloader:
             "uploader": info_dict["uploader"],
             "is_live": True,
         }
+
+    def capture_live_chunk(
+        self,
+        url: str,
+        info_dict: Dict[str, Any],
+        quality: str = "1080p",
+        chunk_seconds: int = 300,
+        chunk_idx: int = 1,
+        progress_callback: Optional[Callable[[float, str], None]] = None,
+        cancel_check: Optional[Callable[[], bool]] = None,
+        register_process: Optional[Callable[[Any], None]] = None,
+        unregister_process: Optional[Callable[[Any], None]] = None
+    ) -> Dict[str, Any]:
+        """Public helper to capture a single numbered chunk from an active live stream."""
+        return self._download_live_segment(
+            url=url,
+            info_dict=info_dict,
+            quality=quality,
+            live_capture_seconds=chunk_seconds,
+            progress_callback=progress_callback,
+            cancel_check=cancel_check,
+            register_process=register_process,
+            unregister_process=unregister_process,
+            chunk_idx=chunk_idx
+        )
 
     def download(
         self,

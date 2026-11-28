@@ -1,6 +1,10 @@
 import os
+import re
 import time
 import json
+import queue
+import datetime
+import threading
 import logging
 from typing import Dict, Any, List, Optional, Callable
 from .downloader import YouTubeDownloader, sanitize_filename
@@ -57,33 +61,59 @@ class VideoEnginePipeline:
         delete_source: bool = True,
         full_video_series: bool = False,
         custom_prompt: Optional[str] = None,
-        live_capture_seconds: int = 180,
+        live_capture_seconds: int = 300,
+        live_continuous: bool = True,
         use_live_chat: bool = True,
         thumbnail_style: str = "auto",
         auto_upload: Optional[bool] = None,
         controller: Optional[Any] = None
     ) -> Dict[str, Any]:
         """
-        Full automated pipeline with optional Gemini AI:
-        1. Download YouTube video in chosen quality (1080p, 720p, 4k, best)
-        2. Audio energy dynamics + Whisper speech transcription with word timings
-        3. Viral detection (Gemini AI or Excitement Heuristics) with Series / Multi-Part support
-        4. Generate click-worthy Title, Description, Hashtags, and high-res Thumbnail
-        5. Cut, style with facecam-aligned animated subtitles, and export 1080x1920 60fps Shorts
-        6. Organize into an Agent-ready directory structure with manifest.json
-        7. Delete downloaded source video to conserve storage
+        Full automated pipeline with optional Gemini AI and continuous parallel Live Stream chunking.
         """
         def check_cancel():
             if controller and controller.is_cancelled():
                 raise JobCancelledException("Video generation stopped by user.")
 
-        def update(pct: float, msg: str):
+        def update(pct: float, msg: str, partial_results: Optional[Dict[str, Any]] = None):
             check_cancel()
             logger.info(f"[{pct:.1f}%] {msg}")
             if progress_cb:
-                progress_cb(pct, msg)
+                try:
+                    progress_cb(pct, msg, partial_results)
+                except TypeError:
+                    progress_cb(pct, msg)
 
         check_cancel()
+
+        # Check if URL is an active LIVE broadcast for continuous parallel chunking
+        if live_continuous:
+            try:
+                peek_info = self.downloader.extract_info(url)
+                if peek_info.get("is_live"):
+                    return self._process_live_stream_continuous(
+                        url=url,
+                        info_dict=peek_info,
+                        num_shorts=num_shorts,
+                        framing_mode=framing_mode,
+                        burn_captions=burn_captions,
+                        gemini_api_key=gemini_api_key,
+                        update_fn=update,
+                        check_cancel=check_cancel,
+                        video_quality=video_quality,
+                        series_mode=series_mode,
+                        series_title=series_title,
+                        caption_position=caption_position,
+                        custom_prompt=custom_prompt,
+                        chunk_seconds=live_capture_seconds,
+                        thumbnail_style=thumbnail_style,
+                        auto_upload=auto_upload,
+                        controller=controller
+                    )
+            except JobCancelledException:
+                raise
+            except Exception as pe:
+                logger.warning(f"Live stream pre-check skipped ({pe}); continuing with standard pipeline.")
 
         # 1. Download
         update(5.0, f"Downloading YouTube video / stream in {video_quality} quality...")
@@ -614,3 +644,391 @@ class VideoEnginePipeline:
             "manifest_file": os.path.abspath(manifest_path),
             "shorts": rendered_shorts
         }
+
+    def _process_live_stream_continuous(
+        self,
+        url: str,
+        info_dict: Dict[str, Any],
+        num_shorts: int,
+        framing_mode: str,
+        burn_captions: bool,
+        gemini_api_key: Optional[str],
+        update_fn: Callable[..., None],
+        check_cancel: Callable[[], None],
+        video_quality: str,
+        series_mode: bool,
+        series_title: Optional[str],
+        caption_position: str,
+        custom_prompt: Optional[str],
+        chunk_seconds: int,
+        thumbnail_style: str,
+        auto_upload: Optional[bool],
+        controller: Optional[Any]
+    ) -> Dict[str, Any]:
+        """
+        Continuous Producer-Consumer Live Stream Pipeline:
+        - Producer thread downloads live stream in 5-10 min chunks until stream ends or user stops.
+        - Consumer (main thread) extracts clips in parallel as each chunk completes,
+          streams partial results to the UI, optionally uploads to YouTube,
+          and immediately deletes each chunk's raw video & audio files (whether clips were found or not).
+        """
+        video_id = info_dict["id"]
+        title = info_dict["title"]
+        effective_series_title = series_title.strip() if series_title and series_title.strip() else title[:25].strip()
+
+        clean_slug = sanitize_filename(title).replace(" ", "_").lower()[:32].strip("_")
+        job_dir_name = f"{video_id}_{clean_slug}"
+        job_dir = os.path.join(self.outputs_dir, job_dir_name)
+        shorts_dir = os.path.join(job_dir, "shorts")
+        thumbs_dir = os.path.join(job_dir, "thumbnails")
+        meta_dir = os.path.join(job_dir, "metadata")
+        captions_dir = os.path.join(job_dir, "captions")
+        for d in (shorts_dir, thumbs_dir, meta_dir, captions_dir):
+            os.makedirs(d, exist_ok=True)
+
+        chunk_queue: queue.Queue = queue.Queue(maxsize=2)
+        state_lock = threading.Lock()
+        live_status = {"recording_chunk": 1, "total_duration": 0.0, "stream_ended": False}
+        rendered_shorts: List[Dict[str, Any]] = []
+        manifest_path = os.path.join(job_dir, "manifest.json")
+
+        def _producer():
+            chunk_idx = 1
+            cur_info = info_dict
+            try:
+                while not (controller and controller.is_cancelled()):
+                    if chunk_idx > 1:
+                        try:
+                            cur_info = self.downloader.extract_info(url)
+                        except Exception as ie:
+                            logger.warning(f"Live stream status check failed on chunk #{chunk_idx}: {ie}")
+                            break
+                        if not cur_info.get("is_live"):
+                            logger.info("YouTube Live stream has ended. Stopping chunk producer.")
+                            break
+
+                    with state_lock:
+                        live_status["recording_chunk"] = chunk_idx
+
+                    try:
+                        chunk_res = self.downloader.capture_live_chunk(
+                            url=url,
+                            info_dict=cur_info,
+                            quality=video_quality,
+                            chunk_seconds=chunk_seconds,
+                            chunk_idx=chunk_idx,
+                            cancel_check=controller.is_cancelled if controller else None,
+                            register_process=controller.register_process if controller else None,
+                            unregister_process=controller.unregister_process if controller else None
+                        )
+                    except InterruptedError:
+                        break
+                    except Exception as ce:
+                        logger.warning(f"Live chunk #{chunk_idx} capture ended/failed: {ce}")
+                        break
+
+                    if chunk_res.get("duration", 0) >= 20.0:
+                        chunk_queue.put({"chunk_idx": chunk_idx, **chunk_res})
+                    else:
+                        # Clean up too-short trailing chunk
+                        if os.path.exists(chunk_res.get("file_path", "")):
+                            try:
+                                os.remove(chunk_res["file_path"])
+                            except Exception:
+                                pass
+                        break
+
+                    chunk_idx += 1
+            finally:
+                with state_lock:
+                    live_status["stream_ended"] = True
+                chunk_queue.put(None)
+
+        producer_thread = threading.Thread(target=_producer, daemon=True)
+        producer_thread.start()
+
+        update_fn(10.0, f"🔴 LIVE Stream started! Recording Chunk #1 ({chunk_seconds // 60}m)...")
+
+        gemini = GeminiViralAnalyzer(api_key=gemini_api_key)
+        prompt_directives = parse_prompt_edit_directives(custom_prompt)
+        yt_settings = self.youtube_uploader.get_settings()
+        should_auto_upload = yt_settings.get("auto_upload", False) if auto_upload is None else bool(auto_upload)
+        sched_enabled = bool(yt_settings.get("schedule_enabled", False))
+        sched_hours = int(yt_settings.get("schedule_interval_hours", 4))
+
+        per_chunk_max = 3 if (num_shorts is None or num_shorts <= 0 or num_shorts >= 999) else max(1, min(3, num_shorts))
+        global_short_idx = 0
+
+        try:
+            while True:
+                check_cancel()
+                try:
+                    item = chunk_queue.get(timeout=1.0)
+                except queue.Empty:
+                    with state_lock:
+                        rec_c = live_status["recording_chunk"]
+                    update_fn(
+                        min(92.0, 15.0 + len(rendered_shorts) * 5.0),
+                        f"🔴 LIVE Recording Chunk #{rec_c} ({chunk_seconds // 60}m) • {len(rendered_shorts)} Short(s) ready..."
+                    )
+                    continue
+
+                if item is None:
+                    break
+
+                c_idx = item["chunk_idx"]
+                c_video = item["file_path"]
+                c_dur = float(item["duration"])
+                c_wav = os.path.join(self.downloads_dir, f"{video_id}_live_c{c_idx:03d}.wav")
+
+                with state_lock:
+                    live_status["total_duration"] += c_dur
+                    rec_c = live_status["recording_chunk"]
+
+                try:
+                    update_fn(
+                        min(92.0, 20.0 + len(rendered_shorts) * 4.0),
+                        f"🔴 Analyzing Live Chunk #{c_idx} while Chunk #{max(c_idx + 1, rec_c)} records • {len(rendered_shorts)} Short(s) ready"
+                    )
+                    self.audio_analyzer.extract_audio(c_video, c_wav)
+                    times, energy_curve = self.audio_analyzer.analyze_energy_curve(c_wav)
+
+                    segments = self.transcriber.transcribe(
+                        c_wav,
+                        cancel_check=controller.is_cancelled if controller else None
+                    )
+
+                    chunk_clips: List[Dict[str, Any]] = []
+                    if gemini.is_available():
+                        try:
+                            chunk_clips = gemini.analyze_viral_clips(
+                                video_title=title,
+                                total_duration=c_dur,
+                                transcription_segments=segments,
+                                num_clips=per_chunk_max,
+                                series_mode=series_mode,
+                                custom_prompt=custom_prompt
+                            )
+                        except Exception as ge:
+                            logger.warning(f"Gemini chunk #{c_idx} analysis failed ({ge}); using heuristic.")
+
+                    if not chunk_clips:
+                        raw_cands = self.viral_finder.find_viral_moments(
+                            duration=c_dur,
+                            transcription_segments=segments,
+                            times=times,
+                            energy_curve=energy_curve,
+                            top_k=per_chunk_max,
+                            series_mode=series_mode,
+                            custom_prompt=custom_prompt
+                        )
+                        # Filter out low-excitement chunks when no viral moment occurred
+                        if custom_prompt:
+                            chunk_clips = [c for c in raw_cands if ("Prompt match" in c.get("reason", "") or c.get("score", 0) >= 60.0)]
+                        else:
+                            chunk_clips = [c for c in raw_cands if c.get("score", 0) >= 42.0]
+
+                    if not chunk_clips:
+                        logger.info(f"Live Chunk #{c_idx}: No viral moments found. Deleting chunk and moving to next.")
+                        update_fn(
+                            min(92.0, 20.0 + len(rendered_shorts) * 4.0),
+                            f"🔴 Chunk #{c_idx}: No viral moments found (cleaned up) • Waiting for Chunk #{c_idx + 1}..."
+                        )
+                        continue
+
+                    # Enrich and render found clips from this chunk
+                    for local_i, clip in enumerate(chunk_clips):
+                        check_cancel()
+                        global_short_idx += 1
+                        part_num = global_short_idx if series_mode else None
+                        prefix = "part" if series_mode else "short"
+                        clip_base = f"{prefix}_{global_short_idx:02d}_c{c_idx:02d}"
+
+                        clip_speech = " ".join(
+                            s["text"].strip() for s in segments
+                            if s.get("end", 0) >= clip["start"] and s.get("start", 0) <= clip["end"] and s.get("text")
+                        ).strip()
+                        raw_hook = (clip.get("hook") or clip_speech or clip.get("title") or "Live Stream Highlight!").strip()
+                        clean_hook = re.sub(r"^(?:Clip|Moment|Action Peak|Action Sequence)\s*@\s*\d+m\d+s:?\s*", "", raw_hook, flags=re.IGNORECASE).strip() or "Live Stream Highlight!"
+                        raw_title = re.sub(r"^(?:Clip|Moment|Action Peak|Action Sequence)\s*@\s*\d+m\d+s:?\s*", "", clip.get("title", ""), flags=re.IGNORECASE).strip()
+                        if not raw_title:
+                            raw_title = f"{clean_hook[:58].rstrip('., ')} 🔴"
+                        if series_mode and not raw_title.startswith("[Part"):
+                            raw_title = f"[Part {part_num}] {raw_title}"
+                        if "#shorts" not in raw_title.lower() and len(raw_title) <= 90:
+                            raw_title = f"{raw_title} #Shorts"
+                        clip["title"] = raw_title[:100].strip()
+
+                        hashtags = clip.get("hashtags") or ["#Shorts", "#YouTubeShorts", "#LiveStream", "#Viral", "#Gaming"]
+                        hashtags = [h if h.startswith("#") else f"#{h}" for h in hashtags][:8]
+                        tags = [h.lstrip("#") for h in hashtags]
+                        tags_csv = ", ".join(tags)
+                        yt_cat = "22" if framing_mode == "podcast_split" else "20"
+                        desc = clip.get("description") or (
+                            f"🔴 \"{clean_hook[:110]}\"\n\n"
+                            f"📺 Live Highlight from: {title[:65]}\n"
+                            f"💬 Drop a comment below! 👇\n\n{' '.join(hashtags)}"
+                        )
+
+                        ai_plan = clip.get("edit_plan") or {}
+                        clip_edit_plan = {
+                            "speed": prompt_directives["speed"] if prompt_directives["speed"] != 1.0 else ai_plan.get("speed", 1.0),
+                            "color_grade": prompt_directives["color_grade"] if prompt_directives["color_grade"] != "none" else ai_plan.get("color_grade", "none"),
+                            "zoom_punch": bool(prompt_directives["zoom_punch"] or ai_plan.get("zoom_punch", False)),
+                            "hook_overlay": prompt_directives["hook_overlay"] or ai_plan.get("hook_overlay", ""),
+                        }
+
+                        ass_path = None
+                        if burn_captions:
+                            ass_file = os.path.join(captions_dir, f"{clip_base}.ass")
+                            self.subtitle_gen.generate_ass(
+                                clip_start=clip["start"],
+                                clip_end=clip["end"],
+                                transcription_segments=segments,
+                                output_ass_path=ass_file,
+                                position=caption_position,
+                                speed=clip_edit_plan["speed"]
+                            )
+                            ass_path = ass_file
+
+                        out_mp4 = os.path.join(shorts_dir, f"{clip_base}.mp4")
+                        exported_file = self.video_processor.export_short(
+                            video_path=c_video,
+                            start_time=clip["start"],
+                            end_time=clip["end"],
+                            output_filename=out_mp4,
+                            mode=framing_mode,
+                            ass_subtitles_path=ass_path,
+                            series_part=part_num,
+                            series_title=effective_series_title if series_mode else None,
+                            cancel_check=controller.is_cancelled if controller else None,
+                            register_process=controller.register_process if controller else None,
+                            unregister_process=controller.unregister_process if controller else None,
+                            edit_plan=clip_edit_plan
+                        )
+
+                        thumb_file = os.path.join(thumbs_dir, f"{clip_base}_thumb.jpg")
+                        hook_words = clean_hook.split()
+                        thumb_headline = clip.get("thumbnail_headline") or (" ".join(hook_words[:4]).upper() if hook_words else "LIVE MOMENT!")
+                        resolved_style = self.thumbnail_gen.resolve_trend_style(
+                            requested_style=thumbnail_style if thumbnail_style != "auto" else (clip.get("thumbnail_style") or "auto"),
+                            framing_mode=framing_mode,
+                            title=f"{title} {custom_prompt or ''}",
+                            is_live=True
+                        )
+                        thumb_badge = f"PART {part_num}" if series_mode else (clip.get("thumbnail_badge") or "LIVE CLIP")
+                        thumb_time = clip.get("thumbnail_timestamp", clip["start"] + (clip["end"] - clip["start"]) * 0.45)
+                        try:
+                            thumb_path = self.thumbnail_gen.generate_short_thumbnail(
+                                video_path=exported_file,
+                                timestamp=max(0.5, thumb_time - clip["start"]),
+                                headline=thumb_headline,
+                                output_filename=thumb_file,
+                                badge_text=thumb_badge,
+                                style=resolved_style
+                            )
+                        except Exception as te:
+                            logger.warning(f"Live thumbnail failed: {te}")
+                            thumb_path = None
+
+                        short_entry = {
+                            "short_id": global_short_idx,
+                            "live_chunk": c_idx,
+                            "series_part": part_num,
+                            "title": clip["title"],
+                            "description": desc,
+                            "hashtags": hashtags,
+                            "hashtags_str": " ".join(hashtags),
+                            "tags": tags,
+                            "tags_csv": tags_csv,
+                            "youtube_category_id": yt_cat,
+                            "start": clip["start"],
+                            "end": clip["end"],
+                            "duration": clip["duration"],
+                            "score": clip["score"],
+                            "reason": clip.get("reason", ""),
+                            "file_path": exported_file,
+                            "filename": f"{job_dir_name}/shorts/{clip_base}.mp4",
+                            "video_url": f"/outputs/{job_dir_name}/shorts/{clip_base}.mp4",
+                            "thumbnail_url": f"/outputs/{job_dir_name}/thumbnails/{clip_base}_thumb.jpg" if thumb_path else None,
+                            "thumbnail_file": f"thumbnails/{clip_base}_thumb.jpg" if thumb_path else None,
+                            "absolute_video_path": os.path.abspath(exported_file),
+                            "absolute_thumbnail_path": os.path.abspath(thumb_path) if thumb_path else None,
+                            "metadata_file": f"metadata/{clip_base}_meta.json",
+                            "absolute_metadata_path": os.path.abspath(os.path.join(meta_dir, f"{clip_base}_meta.json")),
+                        }
+
+                        if should_auto_upload and self.youtube_uploader.is_connected():
+                            publish_at = None
+                            if sched_enabled:
+                                publish_at = self.youtube_uploader.compute_publish_at(
+                                    index=global_short_idx - 1,
+                                    start_at_utc=yt_settings.get("schedule_start_at"),
+                                    interval_hours=sched_hours
+                                )
+                            try:
+                                up_res = self.youtube_uploader.upload_short(
+                                    video_path=exported_file,
+                                    title=short_entry["title"],
+                                    description=desc,
+                                    tags=tags,
+                                    category_id=yt_cat,
+                                    publish_at=publish_at,
+                                    thumbnail_path=short_entry["absolute_thumbnail_path"]
+                                )
+                                short_entry["youtube_video_id"] = up_res["video_id"]
+                                short_entry["youtube_url"] = up_res["shorts_url"]
+                                short_entry["youtube_privacy"] = up_res["privacy_status"]
+                                short_entry["youtube_publish_at"] = publish_at
+                            except Exception as ue:
+                                logger.error(f"Live Short auto-upload failed: {ue}")
+                                short_entry["youtube_upload_error"] = str(ue)
+
+                        with open(short_entry["absolute_metadata_path"], "w", encoding="utf-8") as mf:
+                            json.dump(short_entry, mf, indent=2, ensure_ascii=False)
+
+                        rendered_shorts.append(short_entry)
+
+                        # Persist manifest and stream partial results live to UI!
+                        partial_payload = {
+                            "agent_ready": True,
+                            "video_id": video_id,
+                            "title": title,
+                            "source_title": title,
+                            "is_live": True,
+                            "duration": round(live_status["total_duration"], 2),
+                            "output_folder": job_dir_name,
+                            "manifest_file": os.path.abspath(manifest_path),
+                            "total_shorts": len(rendered_shorts),
+                            "shorts": rendered_shorts,
+                        }
+                        with open(manifest_path, "w", encoding="utf-8") as mf:
+                            json.dump(partial_payload, mf, indent=2, ensure_ascii=False)
+
+                        update_fn(
+                            min(95.0, 25.0 + len(rendered_shorts) * 5.0),
+                            f"🔴 LIVE Chunk #{c_idx}: Created Short #{global_short_idx} ({clip['title'][:32]}) • Recording next chunk...",
+                            partial_results=partial_payload
+                        )
+                finally:
+                    # Always delete chunk video & audio after processing (whether clips were made or not)
+                    for tmp_f in (c_video, c_wav):
+                        if tmp_f and os.path.exists(tmp_f):
+                            try:
+                                os.remove(tmp_f)
+                                logger.info(f"Deleted processed live chunk file: {tmp_f}")
+                            except Exception as de:
+                                logger.warning(f"Failed to delete chunk file {tmp_f}: {de}")
+        finally:
+            producer_thread.join(timeout=5)
+
+        final_payload = {
+            "video_id": video_id,
+            "title": title,
+            "duration": round(live_status["total_duration"], 2),
+            "output_folder": job_dir_name,
+            "manifest_file": os.path.abspath(manifest_path),
+            "shorts": rendered_shorts,
+        }
+        update_fn(100.0, f"🔴 LIVE Stream finished! Created {len(rendered_shorts)} Short(s) in {job_dir_name}/.")
+        return final_payload

@@ -23,6 +23,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     let pollInterval = null;
     let currentTaskId = null;
+    const renderedShortKeys = new Set();
 
     // Load saved Gemini Key from localStorage if present
     if (geminiInput) {
@@ -87,7 +88,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const promptSingleEl = document.getElementById("prompt_single_clip");
         const prompt_single_clip = promptSingleEl ? promptSingleEl.checked : true;
         const liveCapEl = document.getElementById("live_capture_seconds");
-        const live_capture_seconds = liveCapEl ? parseInt(liveCapEl.value) : 180;
+        const live_capture_seconds = liveCapEl ? parseInt(liveCapEl.value) : 300;
+        const liveContEl = document.getElementById("live_continuous");
+        const live_continuous = liveContEl ? liveContEl.checked : true;
         const liveChatEl = document.getElementById("use_live_chat");
         const use_live_chat = liveChatEl ? liveChatEl.checked : true;
         const thumbStyleEl = document.getElementById("thumbnail_style");
@@ -134,6 +137,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     gemini_api_key: gemini_api_key || null,
                     custom_prompt: custom_prompt || null,
                     live_capture_seconds,
+                    live_continuous,
                     use_live_chat,
                     thumbnail_style,
                     auto_upload
@@ -181,6 +185,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 updateProgress(task.progress, task.message);
                 updateSteps(task.progress);
+
+                if (task.status === "processing" && task.results && task.results.shorts && task.results.shorts.length > 0) {
+                    renderResults(task.results);
+                }
 
                 if (task.status === "completed") {
                     clearInterval(pollInterval);
@@ -319,7 +327,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const pSingle = document.getElementById("prompt_single_clip");
         if (pSingle) pSingle.checked = true;
         const lCap = document.getElementById("live_capture_seconds");
-        if (lCap) lCap.value = "180";
+        if (lCap) lCap.value = "300";
+        const lCont = document.getElementById("live_continuous");
+        if (lCont) lCont.checked = true;
         const lChat = document.getElementById("use_live_chat");
         if (lChat) lChat.checked = true;
         const tStyle = document.getElementById("thumbnail_style");
@@ -407,6 +417,10 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         results.shorts.forEach(s => {
+            const key = s.filename || s.file_path || s.title;
+            if (renderedShortKeys.has(key)) return;
+            renderedShortKeys.add(key);
+
             const card = document.createElement("div");
             card.className = "short-card";
 

@@ -117,7 +117,8 @@ class ClipRequest(BaseModel):
     delete_source: bool = True
     gemini_api_key: Optional[str] = None
     custom_prompt: Optional[str] = None
-    live_capture_seconds: int = 180
+    live_capture_seconds: int = 300
+    live_continuous: bool = True
     use_live_chat: bool = True
     thumbnail_style: str = "auto"
     auto_upload: Optional[bool] = None
@@ -137,7 +138,8 @@ def run_job(
     gemini_api_key: Optional[str] = None,
     full_video_series: bool = False,
     custom_prompt: Optional[str] = None,
-    live_capture_seconds: int = 180,
+    live_capture_seconds: int = 300,
+    live_continuous: bool = True,
     use_live_chat: bool = True,
     thumbnail_style: str = "auto",
     auto_upload: Optional[bool] = None
@@ -151,10 +153,12 @@ def run_job(
     controller = JobController(task_id)
     _job_controllers[task_id] = controller
     
-    def on_progress(pct: float, msg: str):
+    def on_progress(pct: float, msg: str, partial_results: Optional[Dict[str, Any]] = None):
         t = get_task(task_id) or {"id": task_id, "url": url}
         t["progress"] = round(pct, 1)
         t["message"] = msg
+        if partial_results is not None:
+            t["results"] = partial_results
         save_task(task_id, t)
 
     try:
@@ -173,6 +177,7 @@ def run_job(
             full_video_series=full_video_series,
             custom_prompt=custom_prompt,
             live_capture_seconds=live_capture_seconds,
+            live_continuous=live_continuous,
             use_live_chat=use_live_chat,
             thumbnail_style=thumbnail_style,
             auto_upload=auto_upload,
@@ -250,6 +255,7 @@ async def create_clips(req: ClipRequest, background_tasks: BackgroundTasks):
         req.full_video_series,
         req.custom_prompt,
         req.live_capture_seconds,
+        req.live_continuous,
         req.use_live_chat,
         req.thumbnail_style,
         req.auto_upload
