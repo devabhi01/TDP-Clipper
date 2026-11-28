@@ -76,6 +76,15 @@
                         </div>
                     </div>
 
+                    <!-- Custom Facecam Snapshot Selector Trigger -->
+                    <div class="fc-picker-bar">
+                        <button type="button" id="openFacecamPickerBtn" class="btn-start-fresh" style="padding: 8px 12px; font-size: 0.83rem;">
+                            ?? Pick Facecam on Snapshot
+                        </button>
+                        <span id="facecamSelectionStatus" class="fc-status-text">Auto-detecting corner facecam</span>
+                        <button type="button" id="clearFacecamBtn" class="btn-copy hidden" style="color: #f87171;">Clear</button>
+                    </div>
+
                     <!-- Custom Prompt Box -->
                     <div class="prompt-subbox">
                         <div class="prompt-header">
@@ -316,6 +325,37 @@
                 {% endif %}
             </div>
         </section>
+    </div>
+
+    <!-- Interactive Facecam Snapshot Modal -->
+    <div id="facecamModal" class="fc-modal hidden">
+        <div class="fc-modal-card">
+            <div class="fc-modal-header">
+                <h3>?? Drag &amp; Resize Box Over YouTuber's Facecam</h3>
+                <button type="button" id="fcCloseX" class="btn-copy" style="font-size: 1rem;">?</button>
+            </div>
+            <p class="fc-modal-sub">Drag inside the box to move it, or drag any corner handle to resize. Coordinates scale automatically to any stream resolution.</p>
+
+            <div id="fcLoading" class="fc-loading hidden">? Capturing snapshot frame from YouTube stream...</div>
+            <div id="fcStage" class="fc-stage hidden">
+                <img id="fcPreviewImg" src="" alt="Stream Snapshot" draggable="false">
+                <div id="fcBox" class="fc-box">
+                    <span class="fc-box-label">FACECAM</span>
+                    <div class="fc-handle fc-nw" data-dir="nw"></div>
+                    <div class="fc-handle fc-ne" data-dir="ne"></div>
+                    <div class="fc-handle fc-sw" data-dir="sw"></div>
+                    <div class="fc-handle fc-se" data-dir="se"></div>
+                </div>
+            </div>
+
+            <div class="fc-modal-actions">
+                <button type="button" id="fcNextFrameBtn" class="btn-start-fresh">?? Grab Another Frame</button>
+                <div style="display: flex; gap: 10px;">
+                    <button type="button" id="fcCancelBtn" class="btn-start-fresh">Cancel</button>
+                    <button type="button" id="fcApplyBtn" class="btn-primary" style="margin-top: 0; padding: 10px 20px;">? Lock Facecam Box</button>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script src="/static/js/app.js"></script>

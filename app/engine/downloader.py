@@ -310,6 +310,58 @@ class YouTubeDownloader:
             chunk_idx=chunk_idx
         )
 
+    def capture_preview_snapshot(
+        self,
+        url: str,
+        output_jpg: str,
+        timestamp_sec: float = 15.0
+    ) -> Dict[str, Any]:
+        """
+        Grab a single high-resolution JPEG frame from a YouTube video or active LIVE stream
+        without downloading the whole video, for interactive facecam selection.
+        """
+        os.makedirs(os.path.dirname(os.path.abspath(output_jpg)), exist_ok=True)
+        ydl_opts = {
+            "format": "b[height<=1080]/bv*[height<=1080]/b/best",
+            "quiet": True,
+            "no_warnings": True,
+        }
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+
+        is_live = bool(info.get("is_live", False))
+        duration = float(info.get("duration") or 0.0)
+        stream_url = info.get("url")
+        if not stream_url and info.get("requested_formats"):
+            stream_url = info["requested_formats"][0].get("url")
+        if not stream_url:
+            raise RuntimeError("Could not resolve video stream URL for snapshot.")
+
+        cmd = ["ffmpeg", "-y", "-rw_timeout", "15000000"]
+        if not is_live:
+            seek_t = max(1.0, float(timestamp_sec))
+            if duration > 2.0:
+                seek_t = min(seek_t, max(1.0, duration - 2.0))
+            cmd.extend(["-ss", str(seek_t)])
+
+        cmd.extend(["-i", stream_url, "-frames:v", "1", "-q:v", "2", output_jpg])
+        res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30)
+        if res.returncode != 0 or not os.path.exists(output_jpg):
+            err = res.stderr.decode("utf-8", errors="ignore")[-300:]
+            raise RuntimeError(f"Snapshot capture failed: {err}")
+
+        import cv2
+        img = cv2.imread(output_jpg)
+        h, w = img.shape[:2] if img is not None else (720, 1280)
+        return {
+            "file_path": os.path.abspath(output_jpg),
+            "width": int(w),
+            "height": int(h),
+            "is_live": is_live,
+            "duration": duration,
+            "title": info.get("title", "Video"),
+        }
+
     def download(
         self,
         url: str,

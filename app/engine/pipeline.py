@@ -66,6 +66,7 @@ class VideoEnginePipeline:
         use_live_chat: bool = True,
         thumbnail_style: str = "auto",
         auto_upload: Optional[bool] = None,
+        custom_facecam: Optional[Dict[str, float]] = None,
         controller: Optional[Any] = None
     ) -> Dict[str, Any]:
         """
@@ -112,6 +113,7 @@ class VideoEnginePipeline:
                         thumbnail_style=thumbnail_style,
                         auto_upload=auto_upload,
                         use_live_chat=use_live_chat,
+                        custom_facecam=custom_facecam,
                         controller=controller
                     )
             except JobCancelledException:
@@ -481,7 +483,8 @@ class VideoEnginePipeline:
                 cancel_check=controller.is_cancelled if controller else None,
                 register_process=controller.register_process if controller else None,
                 unregister_process=controller.unregister_process if controller else None,
-                edit_plan=clip_edit_plan
+                edit_plan=clip_edit_plan,
+                custom_facecam=custom_facecam
             )
 
             # Generate Thumbnail (Trend & Audience tailored)
@@ -668,6 +671,7 @@ class VideoEnginePipeline:
         thumbnail_style: str,
         auto_upload: Optional[bool],
         use_live_chat: bool = True,
+        custom_facecam: Optional[Dict[str, float]] = None,
         controller: Optional[Any] = None
     ) -> Dict[str, Any]:
         """
@@ -957,7 +961,8 @@ class VideoEnginePipeline:
                             cancel_check=controller.is_cancelled if controller else None,
                             register_process=controller.register_process if controller else None,
                             unregister_process=controller.unregister_process if controller else None,
-                            edit_plan=clip_edit_plan
+                            edit_plan=clip_edit_plan,
+                            custom_facecam=custom_facecam
                         )
 
                         thumb_file = os.path.join(thumbs_dir, f"{clip_base}_thumb.jpg")

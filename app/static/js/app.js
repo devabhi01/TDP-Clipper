@@ -23,6 +23,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     let pollInterval = null;
     let currentTaskId = null;
+    let customFacecam = null;
     const renderedShortKeys = new Set();
 
     // Load saved Gemini Key from localStorage if present
@@ -150,7 +151,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     live_continuous,
                     use_live_chat,
                     thumbnail_style,
-                    auto_upload
+                    auto_upload,
+                    custom_facecam: customFacecam
                 })
             });
 
@@ -344,6 +346,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (lChat) lChat.checked = true;
         const tStyle = document.getElementById("thumbnail_style");
         if (tStyle) tStyle.value = "auto";
+
+        clearCustomFacecam();
 
         // Keep saved Gemini Key if already saved
         const savedKey = localStorage.getItem("gta6_gemini_key");
@@ -551,5 +555,186 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const currentTotal = document.querySelectorAll(".short-card").length;
         resultsCount.textContent = `${currentTotal} Ready`;
+    }
+
+    // =========================================================================
+    // Interactive Facecam Snapshot Selector
+    // =========================================================================
+    const openFcBtn = document.getElementById("openFacecamPickerBtn");
+    const clearFcBtn = document.getElementById("clearFacecamBtn");
+    const fcStatus = document.getElementById("facecamSelectionStatus");
+    const fcModal = document.getElementById("facecamModal");
+    const fcLoading = document.getElementById("fcLoading");
+    const fcStage = document.getElementById("fcStage");
+    const fcImg = document.getElementById("fcPreviewImg");
+    const fcBox = document.getElementById("fcBox");
+    const fcNextBtn = document.getElementById("fcNextFrameBtn");
+    const fcApplyBtn = document.getElementById("fcApplyBtn");
+    const fcCancelBtn = document.getElementById("fcCancelBtn");
+    const fcCloseX = document.getElementById("fcCloseX");
+
+    let previewTimestamp = 15.0;
+    let boxNorm = { x: 0.72, y: 0.05, w: 0.25, h: 0.25 };
+    let dragState = null;
+
+    function clearCustomFacecam() {
+        customFacecam = null;
+        if (fcStatus) {
+            fcStatus.textContent = "Auto-detecting corner facecam";
+            fcStatus.style.color = "";
+        }
+        if (clearFcBtn) clearFcBtn.classList.add("hidden");
+    }
+
+    function positionBoxFromNorm() {
+        if (!fcStage || !fcBox) return;
+        const sw = fcStage.clientWidth;
+        const sh = fcStage.clientHeight;
+        if (sw <= 0 || sh <= 0) return;
+        fcBox.style.left = `${boxNorm.x * sw}px`;
+        fcBox.style.top = `${boxNorm.y * sh}px`;
+        fcBox.style.width = `${boxNorm.w * sw}px`;
+        fcBox.style.height = `${boxNorm.h * sh}px`;
+    }
+
+    async function loadSnapshotFrame(ts) {
+        const url = document.getElementById("url").value.trim();
+        if (!url) {
+            alert("Please paste a YouTube Video or Live Stream URL first.");
+            document.getElementById("url").focus();
+            return false;
+        }
+        fcModal.classList.remove("hidden");
+        fcLoading.classList.remove("hidden");
+        fcStage.classList.add("hidden");
+        fcLoading.textContent = "⏳ Capturing snapshot frame from YouTube stream...";
+
+        try {
+            const resp = await fetch("/api/facecam/preview", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ url, timestamp: ts }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.detail || "Snapshot failed");
+
+            if (customFacecam) {
+                boxNorm = { ...customFacecam };
+            }
+
+            fcImg.onload = () => {
+                fcLoading.classList.add("hidden");
+                fcStage.classList.remove("hidden");
+                positionBoxFromNorm();
+            };
+            fcImg.src = data.image_url + "?t=" + Date.now();
+            return true;
+        } catch (err) {
+            fcLoading.textContent = "❌ " + err.message;
+            return false;
+        }
+    }
+
+    if (openFcBtn) {
+        openFcBtn.addEventListener("click", () => {
+            previewTimestamp = 15.0;
+            loadSnapshotFrame(previewTimestamp);
+        });
+    }
+
+    if (fcNextBtn) {
+        fcNextBtn.addEventListener("click", () => {
+            previewTimestamp += 30.0;
+            loadSnapshotFrame(previewTimestamp);
+        });
+    }
+
+    if (clearFcBtn) {
+        clearFcBtn.addEventListener("click", clearCustomFacecam);
+    }
+
+    function closeFcModal() {
+        if (fcModal) fcModal.classList.add("hidden");
+    }
+    if (fcCancelBtn) fcCancelBtn.addEventListener("click", closeFcModal);
+    if (fcCloseX) fcCloseX.addEventListener("click", closeFcModal);
+
+    if (fcApplyBtn) {
+        fcApplyBtn.addEventListener("click", () => {
+            customFacecam = {
+                x: Number(boxNorm.x.toFixed(4)),
+                y: Number(boxNorm.y.toFixed(4)),
+                w: Number(boxNorm.w.toFixed(4)),
+                h: Number(boxNorm.h.toFixed(4)),
+            };
+            if (fcStatus) {
+                const pw = Math.round(customFacecam.w * 100);
+                const ph = Math.round(customFacecam.h * 100);
+                fcStatus.textContent = `✅ Custom Facecam Locked (${pw}% × ${ph}%)`;
+                fcStatus.style.color = "#10b981";
+            }
+            if (clearFcBtn) clearFcBtn.classList.remove("hidden");
+
+            const modeEl = document.getElementById("mode");
+            if (modeEl && (modeEl.value === "blur_background" || modeEl.value === "crop_center" || modeEl.value === "podcast_split")) {
+                modeEl.value = "auto_split_facecam";
+            }
+            closeFcModal();
+        });
+    }
+
+    if (fcBox) {
+        fcBox.addEventListener("pointerdown", (e) => {
+            e.preventDefault();
+            const handle = e.target.closest(".fc-handle");
+            const dir = handle ? handle.getAttribute("data-dir") : "move";
+            dragState = {
+                dir,
+                startX: e.clientX,
+                startY: e.clientY,
+                orig: { ...boxNorm },
+                sw: fcStage.clientWidth || 1,
+                sh: fcStage.clientHeight || 1,
+            };
+            fcBox.setPointerCapture(e.pointerId);
+        });
+
+        window.addEventListener("pointermove", (e) => {
+            if (!dragState) return;
+            const dx = (e.clientX - dragState.startX) / dragState.sw;
+            const dy = (e.clientY - dragState.startY) / dragState.sh;
+            const o = dragState.orig;
+            const minS = 0.06;
+
+            if (dragState.dir === "move") {
+                boxNorm.x = Math.max(0, Math.min(1 - o.w, o.x + dx));
+                boxNorm.y = Math.max(0, Math.min(1 - o.h, o.y + dy));
+            } else {
+                let x = o.x, y = o.y, w = o.w, h = o.h;
+                if (dragState.dir.includes("e")) {
+                    w = Math.max(minS, Math.min(1 - x, o.w + dx));
+                }
+                if (dragState.dir.includes("s")) {
+                    h = Math.max(minS, Math.min(1 - y, o.h + dy));
+                }
+                if (dragState.dir.includes("w")) {
+                    const nx = Math.max(0, Math.min(o.x + o.w - minS, o.x + dx));
+                    w = o.w + (o.x - nx);
+                    x = nx;
+                }
+                if (dragState.dir.includes("n")) {
+                    const ny = Math.max(0, Math.min(o.y + o.h - minS, o.y + dy));
+                    h = o.h + (o.y - ny);
+                    y = ny;
+                }
+                boxNorm = { x, y, w, h };
+            }
+            positionBoxFromNorm();
+        });
+
+        window.addEventListener("pointerup", () => {
+            dragState = null;
+        });
+        window.addEventListener("resize", positionBoxFromNorm);
     }
 });

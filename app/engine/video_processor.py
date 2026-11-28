@@ -49,7 +49,8 @@ class VideoProcessor:
         cancel_check: Optional[Callable[[], bool]] = None,
         register_process: Optional[Callable[[Any], None]] = None,
         unregister_process: Optional[Callable[[Any], None]] = None,
-        edit_plan: Optional[Dict[str, Any]] = None
+        edit_plan: Optional[Dict[str, Any]] = None,
+        custom_facecam: Optional[Dict[str, float]] = None
     ) -> str:
         """
         Export a high-quality 9:16 YouTube Short (1080x1920).
@@ -68,9 +69,36 @@ class VideoProcessor:
 
         filter_complex = []
 
-        # Auto-detect facecam mode (or explicit corner fallback)
+        # Auto-detect facecam mode (or explicit custom snapshot / corner fallback)
         if mode in ["auto_split_facecam", "facecam_top_left", "facecam_top_right", "facecam_bottom_left", "facecam_bottom_right"]:
-            face_info = self.face_detector.detect_facecam(video_path, start_time, duration, hint_mode=mode)
+            face_info = {"detected": False}
+            if custom_facecam and all(k in custom_facecam for k in ("x", "y", "w", "h")):
+                try:
+                    import cv2
+                    cap = cv2.VideoCapture(video_path)
+                    vid_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) if cap.isOpened() else 0
+                    vid_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) if cap.isOpened() else 0
+                    cap.release()
+                    if vid_w > 0 and vid_h > 0 and float(custom_facecam["w"]) > 0.02 and float(custom_facecam["h"]) > 0.02:
+                        fc_w = max(64, int(float(custom_facecam["w"]) * vid_w) & ~1)
+                        fc_h = max(64, int(float(custom_facecam["h"]) * vid_h) & ~1)
+                        fc_w = min(vid_w & ~1, fc_w)
+                        fc_h = min(vid_h & ~1, fc_h)
+                        fc_x = max(0, min(vid_w - fc_w, int(float(custom_facecam["x"]) * vid_w))) & ~1
+                        fc_y = max(0, min(vid_h - fc_h, int(float(custom_facecam["y"]) * vid_h))) & ~1
+                        face_info = {
+                            "detected": True,
+                            "crop_x": fc_x,
+                            "crop_y": fc_y,
+                            "crop_w": fc_w,
+                            "crop_h": fc_h,
+                            "position": "custom_snapshot",
+                        }
+                except Exception as cfe:
+                    logger.warning(f"Custom facecam coordinate parse failed ({cfe}); falling back to auto-detect.")
+
+            if not face_info.get("detected"):
+                face_info = self.face_detector.detect_facecam(video_path, start_time, duration, hint_mode=mode)
 
             if face_info.get("detected"):
                 fc_x = face_info["crop_x"]

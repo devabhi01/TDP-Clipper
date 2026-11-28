@@ -122,6 +122,7 @@ class ClipRequest(BaseModel):
     use_live_chat: bool = True
     thumbnail_style: str = "auto"
     auto_upload: Optional[bool] = None
+    custom_facecam: Optional[Dict[str, float]] = None
 
 def run_job(
     task_id: str,
@@ -142,7 +143,8 @@ def run_job(
     live_continuous: bool = True,
     use_live_chat: bool = True,
     thumbnail_style: str = "auto",
-    auto_upload: Optional[bool] = None
+    auto_upload: Optional[bool] = None,
+    custom_facecam: Optional[Dict[str, float]] = None
 ):
     cur_task = get_task(task_id) or {"id": task_id, "url": url}
     cur_task["status"] = "processing"
@@ -181,6 +183,7 @@ def run_job(
             use_live_chat=use_live_chat,
             thumbnail_style=thumbnail_style,
             auto_upload=auto_upload,
+            custom_facecam=custom_facecam,
             progress_cb=on_progress,
             controller=controller
         )
@@ -258,9 +261,48 @@ async def create_clips(req: ClipRequest, background_tasks: BackgroundTasks):
         req.live_continuous,
         req.use_live_chat,
         req.thumbnail_style,
-        req.auto_upload
+        req.auto_upload,
+        req.custom_facecam
     )
     return {"task_id": task_id}
+
+class FacecamPreviewRequest(BaseModel):
+    url: str
+    timestamp: float = 15.0
+
+@app.post("/api/facecam/preview")
+async def preview_facecam_snapshot(req: FacecamPreviewRequest):
+    """Grab a single snapshot frame from YouTube video/live stream for interactive facecam selection."""
+    try:
+        from .engine.downloader import YouTubeDownloader
+        previews_dir = os.path.join(OUTPUTS_DIR, ".previews")
+        os.makedirs(previews_dir, exist_ok=True)
+        # Clean up old preview snapshots (>15 files)
+        existing = sorted(
+            [os.path.join(previews_dir, f) for f in os.listdir(previews_dir) if f.endswith(".jpg")],
+            key=os.path.getmtime
+        )
+        for old_f in existing[:-10]:
+            try:
+                os.remove(old_f)
+            except Exception:
+                pass
+
+        fname = f"snap_{uuid.uuid4().hex[:10]}.jpg"
+        out_jpg = os.path.join(previews_dir, fname)
+        dl = YouTubeDownloader(download_dir=DOWNLOADS_DIR)
+        res = dl.capture_preview_snapshot(req.url.strip(), out_jpg, timestamp_sec=req.timestamp)
+        return {
+            "image_url": f"/outputs/.previews/{fname}",
+            "width": res["width"],
+            "height": res["height"],
+            "is_live": res["is_live"],
+            "duration": res["duration"],
+            "title": res["title"],
+        }
+    except Exception as e:
+        logger.exception("Facecam snapshot preview failed")
+        raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/api/status/{task_id}")
 async def get_status(task_id: str):
