@@ -396,23 +396,47 @@ input:checked + .slider:before {
 
 .prompt-subbox textarea {
     width: 100%;
-    padding: 10px 12px;
-    background: #090c14;
-    border: 1px solid #26304a;
-    border-radius: 8px;
-    color: var(--text-main);
+    min-height: 84px;
+    padding: 12px 14px;
+    background: rgba(9, 12, 20, 0.9);
+    border: 1.5px solid #2a3552;
+    border-radius: 10px;
+    color: #f8fafc;
     font-family: inherit;
-    font-size: 0.9rem;
-    line-height: 1.45;
+    font-size: 0.92rem;
+    line-height: 1.55;
+    letter-spacing: 0.01em;
     resize: vertical;
-    margin-top: 2px;
+    margin-top: 4px;
     outline: none;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.4);
+    scrollbar-width: thin;
+    scrollbar-color: #334155 transparent;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.prompt-subbox textarea::placeholder {
+    color: #64748b;
+    font-size: 0.85rem;
+}
+
+.prompt-subbox textarea:hover {
+    border-color: rgba(34, 211, 238, 0.45);
 }
 
 .prompt-subbox textarea:focus {
+    background: #0b0f1a;
     border-color: #22d3ee;
-    box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.2);
+    box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.18), inset 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.prompt-subbox textarea::-webkit-scrollbar {
+    width: 6px;
+}
+
+.prompt-subbox textarea::-webkit-scrollbar-thumb {
+    background: #334155;
+    border-radius: 999px;
 }
 
 .prompt-chips {
