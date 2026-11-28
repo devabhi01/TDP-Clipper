@@ -114,12 +114,31 @@ def parse_prompt_edit_directives(custom_prompt: Optional[str]) -> Dict[str, Any]
         if 10 <= val <= 60:
             target_duration = float(val)
 
-    # 6. Scene/topic search keywords
+    # 6. Scene/topic search keywords + semantic synonyms
     tokens = re.findall(r"[a-zA-Z0-9\u0900-\u097F']+", lower)
-    keywords = [t for t in tokens if len(t) >= 3 and t not in PROMPT_STOP_WORDS]
+    base_kw = [t for t in tokens if len(t) >= 3 and t not in PROMPT_STOP_WORDS]
+
+    SYNONYMS = {
+        "funny": ["lol", "lmao", "laugh", "haha", "haso", "popat", "fail", "comedy", "joke"],
+        "funniest": ["funny", "lol", "lmao", "laugh", "haha", "haso", "popat", "fail"],
+        "clutch": ["ace", "win", "chicken", "insane", "crazy", "1v", "survived", "op"],
+        "kill": ["killed", "knock", "finish", "headshot", "eliminated", "mar gaya", "thoko"],
+        "crash": ["boom", "exploded", "explosion", "accident", "thoko", "blast"],
+        "chase": ["chasing", "police", "cops", "wanted", "escape", "bhag"],
+        "rage": ["angry", "scream", "wtf", "mad", "bhenchod", "abe", "pagal"],
+        "reaction": ["omg", "wtf", "no way", "kya hua", "bhai", "are", "shock"],
+    }
+    keywords = list(base_kw)
+    for k in base_kw:
+        for syn_root, syn_list in SYNONYMS.items():
+            if k.startswith(syn_root[:4]):
+                for s in syn_list:
+                    if s not in keywords:
+                        keywords.append(s)
 
     return {
         "keywords": keywords,
+        "core_keywords": base_kw,
         "speed": speed,
         "color_grade": color_grade,
         "zoom_punch": zoom_punch,
@@ -157,6 +176,7 @@ class ViralClipFinder:
         """
         prompt_info = parse_prompt_edit_directives(custom_prompt)
         prompt_keywords = prompt_info["keywords"]
+        core_keywords = prompt_info.get("core_keywords", prompt_keywords)
         default_edit_plan = {
             "speed": prompt_info["speed"],
             "color_grade": prompt_info["color_grade"],
@@ -292,9 +312,18 @@ class ViralClipFinder:
                     else:
                         dur_score = 4.0
 
-                    # 7. Custom Prompt Semantic/Keyword Match + Live Chat Signal
-                    prompt_matches = [pk for pk in prompt_keywords if pk in total_text] if prompt_keywords else []
-                    prompt_bonus = min(55.0, len(prompt_matches) * 22.0) if prompt_matches else 0.0
+                    # 7. Custom Prompt Semantic/Keyword Match (exact + root/stem + synonyms) + Live Chat Signal
+                    def _kw_in_text(kw: str, txt: str) -> bool:
+                        if kw in txt:
+                            return True
+                        if len(kw) >= 5 and kw[:4] in txt:
+                            return True
+                        return False
+
+                    core_matches = [pk for pk in core_keywords if _kw_in_text(pk, total_text)] if core_keywords else []
+                    syn_matches = [pk for pk in prompt_keywords if _kw_in_text(pk, total_text)] if prompt_keywords else []
+                    prompt_matches = list(dict.fromkeys(core_matches + syn_matches))
+                    prompt_bonus = (len(core_matches) * 35.0 + len(syn_matches) * 14.0) if prompt_matches else 0.0
                     chat_stats = get_chat_window_stats(start_time, end_time)
 
                     # Combined Virality Score (0 - 100)
@@ -324,6 +353,8 @@ class ViralClipFinder:
                         "end": round(end_time, 2),
                         "duration": round(cand_dur, 2),
                         "score": total_score,
+                        "_raw_score": raw_score,
+                        "_prompt_hits": len(core_matches) * 3 + len(all_p_hits),
                         "title": f"Clip @ {int(start_time//60)}m{int(start_time%60):02d}s: {start_seg['text'][:35]}...",
                         "hook": start_seg["text"][:100],
                         "reason": reason_str,
@@ -399,8 +430,8 @@ class ViralClipFinder:
                 })
                 cur += step
 
-        # Sort all candidates by virality score descending
-        candidates.sort(key=lambda x: x["score"], reverse=True)
+        # Sort all candidates: prompt-matching moments always rank first, then raw uncapped score
+        candidates.sort(key=lambda x: (x.get("_prompt_hits", 0), x.get("_raw_score", x["score"])), reverse=True)
 
         # -------------------------------------------------------------
         # Non-Maximum Suppression (NMS) to eliminate near-duplicate clips

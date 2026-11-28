@@ -67,6 +67,16 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
+    // Quick prompt chips click handler
+    const customPromptArea = document.getElementById("custom_prompt");
+    document.querySelectorAll(".prompt-chip").forEach(chip => {
+        chip.addEventListener("click", () => {
+            if (!customPromptArea) return;
+            customPromptArea.value = chip.getAttribute("data-prompt") || "";
+            customPromptArea.focus();
+        });
+    });
+
     form.addEventListener("submit", async (e) => {
         e.preventDefault();
 

@@ -78,16 +78,24 @@
 
                     <!-- Custom Prompt Box -->
                     <div class="prompt-subbox">
-                        <label for="custom_prompt" style="display: flex; justify-content: space-between; align-items: center;">
-                            <span>🪄 Custom AI Prompt</span>
-                            <span class="optional-tag">Optional</span>
-                        </label>
+                        <div class="prompt-header">
+                            <label for="custom_prompt" style="margin-bottom: 0; font-weight: 700; color: #e0f2fe;">
+                                🪄 Custom AI Prompt (Find Scene &amp; Edit Style)
+                            </label>
+                            <span class="prompt-badge">AI + Smart Search</span>
+                        </div>
                         <textarea
                             id="custom_prompt"
                             name="custom_prompt"
                             rows="2"
-                            placeholder="e.g. Find the police chase, 1.15x fast pace, vibrant colors, zoom punch, add 'WAIT FOR IT' hook..."
+                            placeholder="Describe what to cut &amp; how to edit: e.g. Find the funniest moment or clutch, 1.15x fast pace, vibrant colors, zoom punch, add 'WAIT FOR IT' hook..."
                         ></textarea>
+                        <div class="prompt-chips">
+                            <button type="button" class="prompt-chip" data-prompt="Find the funniest moment, vibrant colors, zoom punch">😂 Funniest Moment</button>
+                            <button type="button" class="prompt-chip" data-prompt="Find the best clutch or kill moment, 1.12x fast pace, vibrant colors">🔥 Clutch / Kill</button>
+                            <button type="button" class="prompt-chip" data-prompt="Find the police chase or car crash, 1.15x fast pace, zoom punch">🚓 Chase / Crash</button>
+                            <button type="button" class="prompt-chip" data-prompt="Find the craziest reaction, add 'WAIT FOR IT' hook, vibrant colors">😱 Reaction + Hook</button>
+                        </div>
                         <div class="inline-check">
                             <input type="checkbox" id="prompt_single_clip" name="prompt_single_clip" checked>
                             <label for="prompt_single_clip">🎯 Cut <strong>1 best matching clip</strong> when prompt is filled</label>
