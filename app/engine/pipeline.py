@@ -86,11 +86,14 @@ class VideoEnginePipeline:
 
         check_cancel()
 
-        # Check if URL is an active LIVE broadcast for continuous parallel chunking
+        # Check if URL is an active LIVE broadcast OR a long VOD (>10m) for chunked parallel processing
         if live_continuous:
             try:
                 peek_info = self.downloader.extract_info(url)
-                if peek_info.get("is_live"):
+                is_active_live = bool(peek_info.get("is_live"))
+                vod_dur = float(peek_info.get("duration") or 0)
+                is_long_vod = (not is_active_live) and (vod_dur > max(600.0, float(live_capture_seconds) + 60.0)) and (not full_video_series)
+                if is_active_live or is_long_vod:
                     return self._process_live_stream_continuous(
                         url=url,
                         info_dict=peek_info,
@@ -108,12 +111,13 @@ class VideoEnginePipeline:
                         chunk_seconds=live_capture_seconds,
                         thumbnail_style=thumbnail_style,
                         auto_upload=auto_upload,
+                        use_live_chat=use_live_chat,
                         controller=controller
                     )
             except JobCancelledException:
                 raise
             except Exception as pe:
-                logger.warning(f"Live stream pre-check skipped ({pe}); continuing with standard pipeline.")
+                logger.warning(f"Chunked stream pre-check skipped ({pe}); continuing with standard pipeline.")
 
         # 1. Download
         update(5.0, f"Downloading YouTube video / stream in {video_quality} quality...")
@@ -663,17 +667,21 @@ class VideoEnginePipeline:
         chunk_seconds: int,
         thumbnail_style: str,
         auto_upload: Optional[bool],
-        controller: Optional[Any]
+        use_live_chat: bool = True,
+        controller: Optional[Any] = None
     ) -> Dict[str, Any]:
         """
-        Continuous Producer-Consumer Live Stream Pipeline:
-        - Producer thread downloads live stream in 5-10 min chunks until stream ends or user stops.
+        Continuous Producer-Consumer Pipeline for both active LIVE streams and long VODs (>10m):
+        - Producer thread downloads in 5-10 min chunks until stream/VOD ends or user stops.
         - Consumer (main thread) extracts clips in parallel as each chunk completes,
           streams partial results to the UI, optionally uploads to YouTube,
           and immediately deletes each chunk's raw video & audio files (whether clips were found or not).
         """
         video_id = info_dict["id"]
         title = info_dict["title"]
+        is_active_live = bool(info_dict.get("is_live"))
+        vod_total_duration = float(info_dict.get("duration") or 0.0)
+        mode_tag = "🔴 LIVE" if is_active_live else "📦 LONG VOD"
         effective_series_title = series_title.strip() if series_title and series_title.strip() else title[:25].strip()
 
         clean_slug = sanitize_filename(title).replace(" ", "_").lower()[:32].strip("_")
@@ -686,6 +694,15 @@ class VideoEnginePipeline:
         for d in (shorts_dir, thumbs_dir, meta_dir, captions_dir):
             os.makedirs(d, exist_ok=True)
 
+        # For completed long VODs, optionally fetch live chat replay once upfront
+        chat_json_path = None
+        all_chat_messages: List[Dict[str, Any]] = []
+        if (not is_active_live) and use_live_chat:
+            update_fn(4.0, "Checking YouTube Live Chat replay for hype spikes...")
+            chat_json_path = self.live_chat_analyzer.fetch_live_chat(url, video_id, self.downloads_dir)
+            if chat_json_path:
+                all_chat_messages = self.live_chat_analyzer.parse_live_chat(chat_json_path, max_duration=vod_total_duration or None)
+
         chunk_queue: queue.Queue = queue.Queue(maxsize=2)
         state_lock = threading.Lock()
         live_status = {"recording_chunk": 1, "total_duration": 0.0, "stream_ended": False}
@@ -695,42 +712,61 @@ class VideoEnginePipeline:
         def _producer():
             chunk_idx = 1
             cur_info = info_dict
+            vod_offset = 0.0
             try:
                 while not (controller and controller.is_cancelled()):
-                    if chunk_idx > 1:
-                        try:
-                            cur_info = self.downloader.extract_info(url)
-                        except Exception as ie:
-                            logger.warning(f"Live stream status check failed on chunk #{chunk_idx}: {ie}")
-                            break
-                        if not cur_info.get("is_live"):
-                            logger.info("YouTube Live stream has ended. Stopping chunk producer.")
+                    if is_active_live:
+                        if chunk_idx > 1:
+                            try:
+                                cur_info = self.downloader.extract_info(url)
+                            except Exception as ie:
+                                logger.warning(f"Live stream status check failed on chunk #{chunk_idx}: {ie}")
+                                break
+                            if not cur_info.get("is_live"):
+                                logger.info("YouTube Live stream has ended. Stopping chunk producer.")
+                                break
+                    else:
+                        if vod_offset >= vod_total_duration - 15.0:
+                            logger.info("Reached end of long VOD. Stopping chunk producer.")
                             break
 
                     with state_lock:
                         live_status["recording_chunk"] = chunk_idx
 
                     try:
-                        chunk_res = self.downloader.capture_live_chunk(
-                            url=url,
-                            info_dict=cur_info,
-                            quality=video_quality,
-                            chunk_seconds=chunk_seconds,
-                            chunk_idx=chunk_idx,
-                            cancel_check=controller.is_cancelled if controller else None,
-                            register_process=controller.register_process if controller else None,
-                            unregister_process=controller.unregister_process if controller else None
-                        )
+                        if is_active_live:
+                            chunk_res = self.downloader.capture_live_chunk(
+                                url=url,
+                                info_dict=cur_info,
+                                quality=video_quality,
+                                chunk_seconds=chunk_seconds,
+                                chunk_idx=chunk_idx,
+                                cancel_check=controller.is_cancelled if controller else None,
+                                register_process=controller.register_process if controller else None,
+                                unregister_process=controller.unregister_process if controller else None
+                            )
+                        else:
+                            slice_dur = min(int(chunk_seconds), int(vod_total_duration - vod_offset))
+                            chunk_res = self.downloader.download_vod_chunk(
+                                url=url,
+                                info_dict=cur_info,
+                                start_sec=vod_offset,
+                                chunk_seconds=slice_dur,
+                                quality=video_quality,
+                                chunk_idx=chunk_idx,
+                                cancel_check=controller.is_cancelled if controller else None,
+                                register_process=controller.register_process if controller else None,
+                                unregister_process=controller.unregister_process if controller else None
+                            )
                     except InterruptedError:
                         break
                     except Exception as ce:
-                        logger.warning(f"Live chunk #{chunk_idx} capture ended/failed: {ce}")
+                        logger.warning(f"Chunk #{chunk_idx} capture ended/failed: {ce}")
                         break
 
                     if chunk_res.get("duration", 0) >= 20.0:
-                        chunk_queue.put({"chunk_idx": chunk_idx, **chunk_res})
+                        chunk_queue.put({"chunk_idx": chunk_idx, "start_offset": vod_offset, **chunk_res})
                     else:
-                        # Clean up too-short trailing chunk
                         if os.path.exists(chunk_res.get("file_path", "")):
                             try:
                                 os.remove(chunk_res["file_path"])
@@ -738,6 +774,7 @@ class VideoEnginePipeline:
                                 pass
                         break
 
+                    vod_offset += float(chunk_seconds)
                     chunk_idx += 1
             finally:
                 with state_lock:
@@ -747,7 +784,7 @@ class VideoEnginePipeline:
         producer_thread = threading.Thread(target=_producer, daemon=True)
         producer_thread.start()
 
-        update_fn(10.0, f"🔴 LIVE Stream started! Recording Chunk #1 ({chunk_seconds // 60}m)...")
+        update_fn(10.0, f"{mode_tag} started! Downloading Chunk #1 ({chunk_seconds // 60}m)...")
 
         gemini = GeminiViralAnalyzer(api_key=gemini_api_key)
         prompt_directives = parse_prompt_edit_directives(custom_prompt)
@@ -779,6 +816,7 @@ class VideoEnginePipeline:
                 c_idx = item["chunk_idx"]
                 c_video = item["file_path"]
                 c_dur = float(item["duration"])
+                c_offset = float(item.get("start_offset", 0.0))
                 c_wav = os.path.join(self.downloads_dir, f"{video_id}_live_c{c_idx:03d}.wav")
 
                 with state_lock:
@@ -788,10 +826,24 @@ class VideoEnginePipeline:
                 try:
                     update_fn(
                         min(92.0, 20.0 + len(rendered_shorts) * 4.0),
-                        f"🔴 Analyzing Live Chunk #{c_idx} while Chunk #{max(c_idx + 1, rec_c)} records • {len(rendered_shorts)} Short(s) ready"
+                        f"{mode_tag} Analyzing Chunk #{c_idx} while Chunk #{max(c_idx + 1, rec_c)} downloads • {len(rendered_shorts)} Short(s) ready"
                     )
                     self.audio_analyzer.extract_audio(c_video, c_wav)
                     times, energy_curve = self.audio_analyzer.analyze_energy_curve(c_wav)
+
+                    # Time-shift live chat replay slice for this VOD chunk if available
+                    chunk_chat = []
+                    if all_chat_messages:
+                        import numpy as np
+                        chunk_chat = [
+                            {**m, "time": round(m["time"] - c_offset, 2)}
+                            for m in all_chat_messages
+                            if c_offset <= m["time"] <= (c_offset + c_dur)
+                        ]
+                        if chunk_chat:
+                            c_times, c_curve = self.live_chat_analyzer.analyze_chat_curve(chunk_chat, duration=c_dur)
+                            c_interp = np.interp(times, c_times, c_curve)
+                            energy_curve = np.clip(0.60 * energy_curve + 0.40 * c_interp, 0.0, 1.0)
 
                     segments = self.transcriber.transcribe(
                         c_wav,
@@ -820,7 +872,8 @@ class VideoEnginePipeline:
                             energy_curve=energy_curve,
                             top_k=per_chunk_max,
                             series_mode=series_mode,
-                            custom_prompt=custom_prompt
+                            custom_prompt=custom_prompt,
+                            chat_messages=chunk_chat
                         )
                         # Filter out low-excitement chunks when no viral moment occurred
                         if custom_prompt:
@@ -1020,6 +1073,11 @@ class VideoEnginePipeline:
                             except Exception as de:
                                 logger.warning(f"Failed to delete chunk file {tmp_f}: {de}")
         finally:
+            if chat_json_path and os.path.exists(chat_json_path):
+                try:
+                    os.remove(chat_json_path)
+                except Exception:
+                    pass
             producer_thread.join(timeout=5)
 
         final_payload = {

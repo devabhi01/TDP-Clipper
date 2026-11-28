@@ -118,6 +118,46 @@ class YouTubeDownloader:
         cmd.extend(["-movflags", "frag_keyframe+empty_moov", out_path])
         logger.info(f"Capturing LIVE stream for {capture_sec}s into {out_path}")
 
+        lbl = f"Chunk #{chunk_idx}" if chunk_idx is not None else "LIVE stream"
+        self._run_ffmpeg_capture(
+            cmd=cmd,
+            out_path=out_path,
+            expected_sec=capture_sec,
+            timeout_sec=capture_sec + 90,
+            label=f"Capturing {lbl} ({quality})",
+            progress_callback=progress_callback,
+            cancel_check=cancel_check,
+            register_process=register_process,
+            unregister_process=unregister_process
+        )
+
+        actual_dur = self._probe_duration(out_path, fallback=float(capture_sec))
+        if progress_callback:
+            progress_callback(100.0, f"Live capture complete ({actual_dur:.1f}s recorded)!")
+
+        return {
+            "file_path": os.path.abspath(out_path),
+            "video_id": video_id,
+            "title": info_dict["title"],
+            "duration": actual_dur,
+            "thumbnail": info_dict["thumbnail"],
+            "uploader": info_dict["uploader"],
+            "is_live": True,
+        }
+
+    def _run_ffmpeg_capture(
+        self,
+        cmd: list,
+        out_path: str,
+        expected_sec: int,
+        timeout_sec: int,
+        label: str,
+        progress_callback: Optional[Callable[[float, str], None]] = None,
+        cancel_check: Optional[Callable[[], bool]] = None,
+        register_process: Optional[Callable[[Any], None]] = None,
+        unregister_process: Optional[Callable[[Any], None]] = None
+    ):
+        """Run an FFmpeg capture/range-download command with non-blocking stderr drain & cancel support."""
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, universal_newlines=True, errors="replace")
         stderr_tail = deque(maxlen=40)
 
@@ -140,15 +180,13 @@ class YouTubeDownloader:
             while proc.poll() is None:
                 if cancel_check and cancel_check():
                     proc.kill()
-                    raise InterruptedError("Live stream capture stopped by user.")
+                    raise InterruptedError("Stream capture stopped by user.")
                 elapsed = time.time() - start_ts
-                pct = min(98.0, (elapsed / float(capture_sec)) * 100.0)
+                pct = min(98.0, (elapsed / float(max(1, expected_sec))) * 100.0)
                 if progress_callback and (elapsed - last_report >= 1.5):
                     last_report = elapsed
-                    lbl = f"Chunk #{chunk_idx}" if chunk_idx is not None else "LIVE stream"
-                    progress_callback(pct, f"Capturing {lbl} ({quality}): {int(elapsed)}s / {capture_sec}s ({pct:.0f}%)")
-                # Safety timeout if stream stalls
-                if elapsed > capture_sec + 90:
+                    progress_callback(pct, f"{label}: {int(elapsed)}s elapsed...")
+                if elapsed > timeout_sec:
                     proc.terminate()
                     try:
                         proc.wait(timeout=4)
@@ -161,23 +199,90 @@ class YouTubeDownloader:
             drain_thread.join(timeout=2)
             if proc.returncode != 0 and not (os.path.exists(out_path) and os.path.getsize(out_path) > 512 * 1024):
                 err_txt = "\n".join(stderr_tail)
-                raise RuntimeError(f"Live stream capture failed: {err_txt[-400:] if err_txt else 'unknown error'}")
+                raise RuntimeError(f"FFmpeg capture failed: {err_txt[-400:] if err_txt else 'unknown error'}")
         finally:
             if unregister_process:
                 unregister_process(proc)
 
-        actual_dur = self._probe_duration(out_path, fallback=float(capture_sec))
-        if progress_callback:
-            progress_callback(100.0, f"Live capture complete ({actual_dur:.1f}s recorded)!")
+    def download_vod_chunk(
+        self,
+        url: str,
+        info_dict: Dict[str, Any],
+        start_sec: float,
+        chunk_seconds: int = 300,
+        quality: str = "1080p",
+        chunk_idx: int = 1,
+        progress_callback: Optional[Callable[[float, str], None]] = None,
+        cancel_check: Optional[Callable[[], bool]] = None,
+        register_process: Optional[Callable[[Any], None]] = None,
+        unregister_process: Optional[Callable[[Any], None]] = None
+    ) -> Dict[str, Any]:
+        """
+        Download only a [start_sec, start_sec + chunk_seconds] slice of a long YouTube VOD
+        using HTTP Range seeking in FFmpeg so multi-hour videos don't fill disk space.
+        """
+        if cancel_check and cancel_check():
+            raise InterruptedError("Download stopped by user.")
 
+        video_id = info_dict["id"]
+        safe_title = sanitize_filename(info_dict["title"])
+        dur_sec = max(20, int(chunk_seconds))
+        out_path = os.path.join(self.download_dir, f"{video_id}_vod_c{chunk_idx:03d}_{int(start_sec)}s_{safe_title[:18]}.mp4")
+
+        quality_map = {
+            "best": "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bestvideo+bestaudio/best",
+            "4k": "bv*[height<=2160][ext=mp4]+ba[ext=m4a]/bv*[height<=2160]+ba/b[ext=mp4]/best",
+            "1080p": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080][ext=mp4]/best",
+            "720p": "bv*[height<=720][ext=mp4]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720][ext=mp4]/best",
+        }
+        format_str = quality_map.get(str(quality).lower(), quality_map["1080p"])
+
+        with yt_dlp.YoutubeDL({"format": format_str, "quiet": True, "no_warnings": True}) as ydl:
+            stream_info = ydl.extract_info(url, download=False)
+
+        req_formats = stream_info.get("requested_formats")
+        cmd = ["ffmpeg", "-y", "-rw_timeout", "15000000"]
+        if req_formats and len(req_formats) >= 2:
+            v_url = req_formats[0].get("url")
+            a_url = req_formats[1].get("url")
+            cmd.extend([
+                "-ss", str(start_sec), "-i", v_url,
+                "-ss", str(start_sec), "-i", a_url,
+                "-t", str(dur_sec),
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k"
+            ])
+        else:
+            direct_url = stream_info.get("url")
+            if not direct_url:
+                raise RuntimeError("Could not resolve VOD stream URL.")
+            cmd.extend(["-ss", str(start_sec), "-i", direct_url, "-t", str(dur_sec), "-c", "copy"])
+
+        cmd.extend(["-movflags", "frag_keyframe+empty_moov", out_path])
+        logger.info(f"Downloading VOD Chunk #{chunk_idx} ({start_sec:.0f}s -> {start_sec + dur_sec:.0f}s) into {out_path}")
+
+        self._run_ffmpeg_capture(
+            cmd=cmd,
+            out_path=out_path,
+            expected_sec=max(30, dur_sec // 4),
+            timeout_sec=max(300, dur_sec + 180),
+            label=f"Downloading VOD Chunk #{chunk_idx} ({quality})",
+            progress_callback=progress_callback,
+            cancel_check=cancel_check,
+            register_process=register_process,
+            unregister_process=unregister_process
+        )
+
+        actual_dur = self._probe_duration(out_path, fallback=float(dur_sec))
         return {
             "file_path": os.path.abspath(out_path),
             "video_id": video_id,
             "title": info_dict["title"],
             "duration": actual_dur,
+            "start_offset": float(start_sec),
             "thumbnail": info_dict["thumbnail"],
             "uploader": info_dict["uploader"],
-            "is_live": True,
+            "is_live": False,
         }
 
     def capture_live_chunk(
