@@ -91,9 +91,17 @@ class FacecamDetector:
         t_end = start_time + max(1.0, duration - min(0.5, duration * 0.1))
         sample_times = np.linspace(t_start, t_end, num_samples)
 
-        min_face_px = max(24, int(height * 0.032))
+        min_face_px = max(20, int(height * 0.025))
         max_face_px = int(height * 0.55)
         detected_faces: List[Dict[str, Any]] = []
+
+        # Corner ROI boxes (normalized: x0, y0, x1, y1) for 2x upscaled webcam detection
+        corner_rois = [
+            (0.0, 0.0, 0.35, 0.40),   # top-left
+            (0.65, 0.0, 1.0, 0.40),   # top-right
+            (0.0, 0.60, 0.35, 1.0),   # bottom-left
+            (0.65, 0.60, 1.0, 1.0),   # bottom-right
+        ]
 
         for sample_idx, t in enumerate(sample_times):
             frame_no = int(t * fps)
@@ -108,21 +116,47 @@ class FacecamDetector:
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
             enhanced = self.clahe.apply(gray)
 
-            frame_faces = []
-            for fname, clf in self.cascades:
-                is_profile = "profile" in fname
+            frame_candidates: List[Tuple[int, int, int, int]] = []
+
+            # 1. Scan 4 corners at 2x upscale so small corner webcams on 720p/1080p streams are caught reliably
+            for rx0, ry0, rx1, ry1 in corner_rois:
+                x0, y0 = int(width * rx0), int(height * ry0)
+                x1, y1 = int(width * rx1), int(height * ry1)
+                roi = enhanced[y0:y1, x0:x1]
+                if roi.size == 0:
+                    continue
+                roi_2x = cv2.resize(roi, (0, 0), fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
+                for fname, clf in self.cascades[:2]:  # alt2 & default frontal
+                    faces = clf.detectMultiScale(
+                        roi_2x,
+                        scaleFactor=1.08,
+                        minNeighbors=4,
+                        minSize=(max(32, min_face_px * 2), max(32, min_face_px * 2)),
+                        maxSize=(max_face_px * 2, max_face_px * 2),
+                    )
+                    for (fx, fy, fw, fh) in faces:
+                        frame_candidates.append((x0 + fx // 2, y0 + fy // 2, fw // 2, fh // 2))
+
+            # 2. Full-frame scan (for non-corner / podcast / vlog speakers) without early break
+            for fname, clf in self.cascades[:2]:
                 faces = clf.detectMultiScale(
                     enhanced,
                     scaleFactor=1.1,
-                    minNeighbors=4 if not is_profile else 5,
-                    minSize=(min_face_px, min_face_px),
+                    minNeighbors=5,
+                    minSize=(max(28, int(height * 0.04)), max(28, int(height * 0.04))),
                     maxSize=(max_face_px, max_face_px),
                 )
-                if len(faces) > 0:
-                    frame_faces = faces
-                    break
+                for (fx, fy, fw, fh) in faces:
+                    frame_candidates.append((int(fx), int(fy), int(fw), int(fh)))
 
-            for (x, y, w, h) in frame_faces:
+            # Deduplicate detections within the same frame
+            deduped: List[Tuple[int, int, int, int]] = []
+            for (fx, fy, fw, fh) in frame_candidates:
+                fcx, fcy = fx + fw / 2.0, fy + fh / 2.0
+                if not any(abs(fcx - (dx + dw / 2.0)) < width * 0.05 and abs(fcy - (dy + dh / 2.0)) < height * 0.05 for (dx, dy, dw, dh) in deduped):
+                    deduped.append((fx, fy, fw, fh))
+
+            for (x, y, w, h) in deduped:
                 cx = float(x + w / 2.0)
                 cy = float(y + h / 2.0)
                 if not self._in_hint_quadrant(cx, cy, width, height, hint_mode):
@@ -204,7 +238,7 @@ class FacecamDetector:
                 return self._fallback_corner_crop(width or 1920, height or 1080, hint_mode)
             return {"detected": False}
 
-        # Score each cluster: consistency + stationarity + corner/edge webcam prior
+        # Score each cluster: consistency + stationarity + strong corner-webcam priority
         best_cluster = None
         best_score = -1.0
         for c in clusters:
@@ -218,19 +252,33 @@ class FacecamDetector:
             med_cy = float(np.median(cys))
             spread = float(np.std(cxs) + np.std(cys))
 
-            in_edge_x = (med_cx < width * 0.35) or (med_cx > width * 0.65)
+            # Strong corner webcam prior: streamer facecams live in outer corners,
+            # whereas center faces are usually in-game / tournament / reaction-video subjects.
+            in_edge_x = (med_cx < width * 0.34) or (med_cx > width * 0.66)
             in_edge_y = (med_cy < height * 0.38) or (med_cy > height * 0.62)
-            corner_bonus = 1.45 if (in_edge_x and in_edge_y) else (1.20 if (in_edge_x or in_edge_y) else 1.0)
+            if in_edge_x and in_edge_y:
+                corner_bonus = 5.0
+            elif in_edge_x or in_edge_y:
+                corner_bonus = 1.5
+            else:
+                # Center-screen faces must be present in >=50% of frames to ever be used
+                if unique_frames < max(3, num_samples // 2):
+                    continue
+                corner_bonus = 0.25
 
             stationarity = 1.0 / (1.0 + (spread / max(1.0, width * 0.02)))
-            score = unique_frames * corner_bonus * (0.6 + 0.4 * stationarity)
+            score = unique_frames * corner_bonus * (0.5 + 0.5 * stationarity)
 
             if score > best_score:
                 best_score = score
                 best_cluster = c
 
         if best_cluster is None:
-            best_cluster = max(clusters, key=len)
+            # If only transient center-video faces were found and no corner webcam, fall back cleanly
+            logger.info("No consistent corner facecam found; falling back.")
+            if hint_mode and hint_mode != "auto_split_facecam":
+                return self._fallback_corner_crop(width, height, hint_mode)
+            return {"detected": False}
 
         med_cx = int(np.median([f["cx"] for f in best_cluster]))
         med_cy = int(np.median([f["cy"] for f in best_cluster]))
