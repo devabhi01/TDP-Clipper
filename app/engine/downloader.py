@@ -219,7 +219,7 @@ class YouTubeDownloader:
     ) -> Dict[str, Any]:
         """
         Download only a [start_sec, start_sec + chunk_seconds] slice of a long YouTube VOD
-        using HTTP Range seeking in FFmpeg so multi-hour videos don't fill disk space.
+        using yt-dlp's native download_ranges so multi-hour videos download at full speed without stalling.
         """
         if cancel_check and cancel_check():
             raise InterruptedError("Download stopped by user.")
@@ -227,7 +227,8 @@ class YouTubeDownloader:
         video_id = info_dict["id"]
         safe_title = sanitize_filename(info_dict["title"])
         dur_sec = max(20, int(chunk_seconds))
-        out_path = os.path.join(self.download_dir, f"{video_id}_vod_c{chunk_idx:03d}_{int(start_sec)}s_{safe_title[:18]}.mp4")
+        end_sec = float(start_sec) + float(dur_sec)
+        base_tmpl = os.path.join(self.download_dir, f"{video_id}_vod_c{chunk_idx:03d}_{int(start_sec)}s_{safe_title[:18]}.%(ext)s")
 
         quality_map = {
             "best": "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bestvideo+bestaudio/best",
@@ -237,41 +238,37 @@ class YouTubeDownloader:
         }
         format_str = quality_map.get(str(quality).lower(), quality_map["1080p"])
 
-        with yt_dlp.YoutubeDL({"format": format_str, "quiet": True, "no_warnings": True}) as ydl:
-            stream_info = ydl.extract_info(url, download=False)
+        def _hook(d):
+            if cancel_check and cancel_check():
+                raise InterruptedError("VOD chunk download stopped by user.")
+            if d.get("status") == "downloading" and progress_callback:
+                total_bytes = d.get("total_bytes") or d.get("total_bytes_estimate") or 1
+                downloaded = d.get("downloaded_bytes", 0)
+                pct = min(99.0, (downloaded / total_bytes) * 100.0)
+                progress_callback(pct, f"Downloading VOD Chunk #{chunk_idx} ({quality}): {pct:.0f}%")
 
-        req_formats = stream_info.get("requested_formats")
-        cmd = ["ffmpeg", "-y", "-rw_timeout", "15000000"]
-        if req_formats and len(req_formats) >= 2:
-            v_url = req_formats[0].get("url")
-            a_url = req_formats[1].get("url")
-            cmd.extend([
-                "-ss", str(start_sec), "-i", v_url,
-                "-ss", str(start_sec), "-i", a_url,
-                "-t", str(dur_sec),
-                "-map", "0:v:0", "-map", "1:a:0",
-                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k"
-            ])
-        else:
-            direct_url = stream_info.get("url")
-            if not direct_url:
-                raise RuntimeError("Could not resolve VOD stream URL.")
-            cmd.extend(["-ss", str(start_sec), "-i", direct_url, "-t", str(dur_sec), "-c", "copy"])
+        ydl_opts = {
+            "format": format_str,
+            "outtmpl": base_tmpl,
+            "merge_output_format": "mp4",
+            "download_ranges": yt_dlp.utils.download_range_func(None, [(float(start_sec), end_sec)]),
+            "force_keyframes_at_cuts": True,
+            "progress_hooks": [_hook],
+            "quiet": True,
+            "no_warnings": True,
+        }
 
-        cmd.extend(["-movflags", "frag_keyframe+empty_moov", out_path])
-        logger.info(f"Downloading VOD Chunk #{chunk_idx} ({start_sec:.0f}s -> {start_sec + dur_sec:.0f}s) into {out_path}")
+        logger.info(f"Downloading VOD Chunk #{chunk_idx} ({start_sec:.0f}s -> {end_sec:.0f}s) via yt-dlp download_ranges...")
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            res = ydl.extract_info(url, download=True)
+            filename = ydl.prepare_filename(res)
+            base, _ = os.path.splitext(filename)
+            out_path = f"{base}.mp4"
+            if not os.path.exists(out_path) and os.path.exists(filename):
+                out_path = filename
 
-        self._run_ffmpeg_capture(
-            cmd=cmd,
-            out_path=out_path,
-            expected_sec=max(30, dur_sec // 4),
-            timeout_sec=max(300, dur_sec + 180),
-            label=f"Downloading VOD Chunk #{chunk_idx} ({quality})",
-            progress_callback=progress_callback,
-            cancel_check=cancel_check,
-            register_process=register_process,
-            unregister_process=unregister_process
-        )
+        if not os.path.exists(out_path) or os.path.getsize(out_path) < 256 * 1024:
+            raise RuntimeError(f"VOD Chunk #{chunk_idx} download produced empty file.")
 
         actual_dur = self._probe_duration(out_path, fallback=float(dur_sec))
         return {
