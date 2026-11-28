@@ -3,10 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Viral Shorts Video Engine - GTA 6 & Creator Studio</title>
+    <title>Viral Shorts Video Engine | Docker Studio</title>
     <link rel="stylesheet" href="/static/css/style.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
 <body>
@@ -16,37 +14,36 @@
             <div class="logo-group">
                 <span class="badge">DOCKER ENGINE</span>
                 <h1>⚡ Viral Shorts Video Engine</h1>
-                <p class="subtitle">Auto-detect viral moments, smart 9:16 framing, animated captions & high-res export</p>
+                <p class="subtitle">AI clipping, live stream chunking, 9:16 framing, animated captions &amp; YouTube auto-upload</p>
             </div>
             <div class="header-status" style="display: flex; align-items: center; gap: 14px;">
-                <a href="/youtube" id="ytNavBtn" class="btn-stop" style="text-decoration: none; padding: 10px 18px; font-size: 0.9rem;">
+                <a href="/youtube" id="ytNavBtn" class="btn-stop" style="text-decoration: none; padding: 9px 16px; font-size: 0.88rem;">
                     <span>▶</span>
                     <span id="ytNavLabel">YouTube Upload &amp; Config</span>
                 </a>
                 <div style="display: flex; align-items: center; gap: 8px;">
                     <span class="status-dot"></span>
-                    <span class="status-text">Docker Core Online</span>
+                    <span class="status-text">Online</span>
                 </div>
             </div>
         </header>
 
         <!-- Main Form Grid -->
         <main class="grid-main">
-            <!-- Left: Input Controls -->
+            <!-- Left: Clean Input Controls -->
             <section class="card input-card">
-                <h2>📥 1. YouTube Source & Settings</h2>
+                <h2>📥 1. Source &amp; Clipping Setup</h2>
                 <form id="clipForm">
                     <div class="form-group">
-                        <label for="url">YouTube Video or Live Stream URL</label>
-                        <input 
-                            type="url" 
-                            id="url" 
-                            name="url" 
-                            placeholder="https://www.youtube.com/watch?v=... or https://www.youtube.com/live/..." 
-                            required 
+                        <label for="url">YouTube Video, Podcast, or Live Stream URL</label>
+                        <input
+                            type="url"
+                            id="url"
+                            name="url"
+                            placeholder="https://www.youtube.com/watch?v=... or /live/..."
+                            required
                             autocomplete="off"
                         >
-                        <span class="helper-text">Supports standard videos, 4K/1080p 60fps, completed streams, and active 🔴 LIVE broadcasts</span>
                     </div>
 
                     <div class="form-row">
@@ -56,187 +53,167 @@
                                 <option value="1">1 Top Short</option>
                                 <option value="3" selected>Top 3 Shorts</option>
                                 <option value="5">Top 5 Shorts</option>
-                                <option value="10">🔥 Top 10 Shorts (Creator Pack)</option>
-                                <option value="15">🚀 Top 15 Shorts (Mega Pack)</option>
-                                <option value="20">🏆 Top 20 Shorts (Complete Series / Highlights)</option>
-                                <option value="30">📦 Top 30 Shorts (Ultra Batch)</option>
-                                <option value="-1">⚡ All Possible Clips (Complete Video Coverage)</option>
+                                <option value="10">🔥 Top 10 Shorts</option>
+                                <option value="15">🚀 Top 15 Shorts</option>
+                                <option value="20">🏆 Top 20 Shorts</option>
+                                <option value="30">📦 Top 30 Shorts</option>
+                                <option value="-1">⚡ All Possible Clips</option>
                             </select>
                         </div>
 
                         <div class="form-group col">
-                            <label for="video_quality">Download Video Quality</label>
-                            <select id="video_quality" name="video_quality">
-                                <option value="1080p" selected>💎 1080p Full HD (Recommended / Fast)</option>
-                                <option value="best">🌟 Best Available (4K / 1440p Maximum Quality)</option>
-                                <option value="720p">⚡ 720p HD (Ultra-Fast Download / Low Disk)</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="form-row">
-                        <div class="form-group col">
-                            <label for="mode">9:16 Shorts Framing</label>
+                            <label for="mode">9:16 Framing Style</label>
                             <select id="mode" name="mode">
-                                <option value="auto_split_facecam" selected>🤖 Auto-Detect Facecam (Top) + Gameplay (Bottom)</option>
-                                <option value="podcast_split">🎙️ Podcast / Multi-Speaker (2-3 People Stacked)</option>
-                                <option value="facecam_top_left">↖️ Force Top-Left Facecam + Gameplay</option>
-                                <option value="facecam_top_right">↗️ Force Top-Right Facecam + Gameplay</option>
-                                <option value="facecam_bottom_left">↙️ Force Bottom-Left Facecam + Gameplay</option>
-                                <option value="facecam_bottom_right">↘️ Force Bottom-Right Facecam + Gameplay</option>
-                                <option value="blur_background">🎬 Blurred Backdrop (Full 16:9 Centered)</option>
+                                <option value="auto_split_facecam" selected>🤖 Auto Facecam + Gameplay</option>
+                                <option value="podcast_split">🎙️ Podcast (2–3 Speakers)</option>
+                                <option value="blur_background">🎬 Blurred Backdrop</option>
                                 <option value="crop_center">✂️ Smart Center Crop</option>
-                            </select>
-                        </div>
-
-                        <div class="form-group col">
-                            <label for="burn_captions">Subtitles / Captions</label>
-                            <select id="burn_captions" name="burn_captions">
-                                <option value="true" selected>💬 Yes - Burn Animated Subtitles (Yellow/White Pop)</option>
-                                <option value="false">🚫 No - Clean Video (No Captions / Subtitles)</option>
+                                <option value="facecam_top_left">↖️ Top-Left Facecam</option>
+                                <option value="facecam_top_right">↗️ Top-Right Facecam</option>
+                                <option value="facecam_bottom_left">↙️ Bottom-Left Facecam</option>
+                                <option value="facecam_bottom_right">↘️ Bottom-Right Facecam</option>
                             </select>
                         </div>
                     </div>
 
-                    <div class="form-row">
-                        <div class="form-group col">
-                            <label for="caption_position">Caption Placement</label>
-                            <select id="caption_position" name="caption_position">
-                                <option value="near_facecam" selected>🎯 Near Facecam (Right Below Streamer / High Engagement)</option>
-                                <option value="middle">🎬 Screen Center (Balanced Middle)</option>
-                                <option value="bottom">🔻 Lower Third (Standard Bottom)</option>
-                            </select>
-                        </div>
-
-                        <div class="form-group col">
-                            <label for="whisper_model">Speech Speed (Whisper Model)</label>
-                            <select id="whisper_model" name="whisper_model">
-                                <option value="tiny" selected>⚡ tiny (Fastest / Recommended on GTX 1650)</option>
-                                <option value="base">⚖️ base (Balanced / Slightly higher accuracy)</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="form-group" style="margin-bottom: 10px;">
-                        <label for="live_capture_seconds">🔴 Live &amp; Long Video Chunk Size (saves disk space)</label>
-                        <select id="live_capture_seconds" name="live_capture_seconds">
-                            <option value="60">🧪 1 Minute Chunks (Fast Test)</option>
-                            <option value="180">⚡ 3 Minute Chunks</option>
-                            <option value="300" selected>🎯 5 Minute Chunks (Recommended)</option>
-                            <option value="600">🔥 10 Minute Chunks</option>
-                        </select>
-                        <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
-                            <input type="checkbox" id="live_continuous" name="live_continuous" checked style="width: 16px; height: 16px; accent-color: #ef4444; cursor: pointer;">
-                            <label for="live_continuous" style="font-size: 0.85rem; color: #cbd5e1; cursor: pointer; margin-bottom: 0;">
-                                ♾️ <strong>Parallel Chunk Mode</strong> (Download &amp; clip side-by-side for Live Streams &amp; Long Videos &gt;10m, auto-delete each chunk)
-                            </label>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px; margin-top: 6px;">
-                            <input type="checkbox" id="use_live_chat" name="use_live_chat" checked style="width: 16px; height: 16px; accent-color: #ef4444; cursor: pointer;">
-                            <label for="use_live_chat" style="font-size: 0.85rem; color: #cbd5e1; cursor: pointer; margin-bottom: 0;">
-                                💬 <strong>Read Live Chat Replay</strong> to detect hype spikes &amp; viewer reactions for clips
-                            </label>
-                        </div>
-                    </div>
-
-                    <div class="form-group" style="margin-bottom: 10px;">
-                        <label for="thumbnail_style">🎨 Thumbnail Trend &amp; Audience Style</label>
-                        <select id="thumbnail_style" name="thumbnail_style">
-                            <option value="auto" selected>🤖 Auto-Match Trend &amp; Audience (Recommended)</option>
-                            <option value="gaming_hype">🔥 Gaming / Hype (Yellow/Red High-CTR Pop)</option>
-                            <option value="podcast_clean">🎙️ Podcast / Editorial (Clean High-Contrast)</option>
-                            <option value="reaction_shock">😱 Live / Reaction (Face Zoom + Shock Badge)</option>
-                            <option value="cinematic_drama">🎬 Cinematic / Story (Moody Gold Contrast)</option>
-                        </select>
-                    </div>
-
-                    <!-- Series Mode Section -->
-                    <div class="form-group series-box" style="background: rgba(99, 102, 241, 0.08); border: 1px solid rgba(99, 102, 241, 0.3); border-radius: 8px; padding: 14px; margin-top: 6px;">
-                        <div style="display: flex; align-items: center; justify-content: space-between;">
-                            <label class="toggle-switch" style="margin-bottom: 0;">
-                                <input type="checkbox" id="series_mode" name="series_mode">
-                                <span class="slider"></span>
-                            </label>
-                            <span style="font-weight: 600; font-size: 0.95rem; color: #e0e7ff; margin-left: 12px; flex: 1;">
-                                🎬 Series-Based Clipping (Part 1, Part 2... with On-Screen Badge & Story Order)
-                            </span>
-                        </div>
-                        <div id="seriesTitleContainer" style="display: none; margin-top: 10px;">
-                            <label for="series_title" style="font-size: 0.85rem; color: #a5b4fc;">Series Name (e.g. GTA 6 Ferrari Walkthrough)</label>
-                            <input 
-                                type="text" 
-                                id="series_title" 
-                                name="series_title" 
-                                placeholder="GTA 6 Series (leave blank to auto-use video title)" 
-                                autocomplete="off"
-                                style="margin-top: 4px;"
-                            >
-                            <div style="display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.1);">
-                                <input type="checkbox" id="full_video_series" name="full_video_series" style="width: 17px; height: 17px; accent-color: #6366f1; cursor: pointer;">
-                                <label for="full_video_series" style="font-size: 0.86rem; color: #cbd5e1; cursor: pointer; margin-bottom: 0;">
-                                    📼 <strong>Full Video in Series</strong> (Partition <em>entire video</em> sequentially from 0:00 to end into Part 1, Part 2, ... Part N)
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Custom Prompt Section -->
-                    <div class="form-group prompt-box" style="background: rgba(6, 182, 212, 0.07); border: 1px solid rgba(6, 182, 212, 0.3); border-radius: 8px; padding: 14px; margin-top: 8px;">
+                    <!-- Custom Prompt Box -->
+                    <div class="prompt-subbox">
                         <label for="custom_prompt" style="display: flex; justify-content: space-between; align-items: center;">
-                            <span>🪄 Custom AI Prompt (Cut &amp; Edit to Your Instructions)</span>
+                            <span>🪄 Custom AI Prompt</span>
                             <span class="optional-tag">Optional</span>
                         </label>
                         <textarea
                             id="custom_prompt"
                             name="custom_prompt"
                             rows="2"
-                            placeholder="e.g. Find the funniest police chase moment, 1.15x fast pace, vibrant colors, zoom punch, add 'WAIT FOR IT' hook..."
-                            style="width: 100%; padding: 10px 12px; background: #0b0d13; border: 1px solid #23293e; border-radius: 6px; color: #f8fafc; font-family: inherit; font-size: 0.9rem; resize: vertical; margin-top: 6px;"
+                            placeholder="e.g. Find the police chase, 1.15x fast pace, vibrant colors, zoom punch, add 'WAIT FOR IT' hook..."
                         ></textarea>
-                        <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
-                            <input type="checkbox" id="prompt_single_clip" name="prompt_single_clip" checked style="width: 16px; height: 16px; accent-color: #06b6d4; cursor: pointer;">
-                            <label for="prompt_single_clip" style="font-size: 0.85rem; color: #cbd5e1; cursor: pointer; margin-bottom: 0;">
-                                🎯 <strong>Cut 1 Best Matching Clip</strong> when prompt is entered (uncheck to use dropdown count)
-                            </label>
+                        <div class="inline-check">
+                            <input type="checkbox" id="prompt_single_clip" name="prompt_single_clip" checked>
+                            <label for="prompt_single_clip">🎯 Cut <strong>1 best matching clip</strong> when prompt is filled</label>
                         </div>
                     </div>
 
-                    <div class="form-group ai-key-group">
-                        <label for="gemini_api_key">
-                            <span>✨ Google Gemini API Key</span>
-                            <span class="optional-tag">Optional AI Virality, Titles, Tags & Thumbnails</span>
-                        </label>
-                        <input 
-                            type="password" 
-                            id="gemini_api_key" 
-                            name="gemini_api_key" 
-                            placeholder="AIzaSy... (leave blank to use energy heuristics)" 
-                            autocomplete="off"
-                        >
-                        <span class="helper-text">Gemini AI analyzes full transcripts to pick peak viral moments and writes viral titles, descriptions & hashtags.</span>
-                    </div>
+                    <!-- Collapsible Advanced Settings -->
+                    <details class="advanced-panel">
+                        <summary>
+                            <span>⚙️ Advanced Settings (Captions, Live Chunking, Series, AI &amp; Auto-Upload)</span>
+                            <span class="advanced-hint">Expand ▾</span>
+                        </summary>
 
-                    <div class="form-group checkbox-group" style="padding: 6px 0 6px 0;">
-                        <label class="toggle-switch">
+                        <div class="form-row">
+                            <div class="form-group col">
+                                <label for="video_quality">Video Quality</label>
+                                <select id="video_quality" name="video_quality">
+                                    <option value="1080p" selected>💎 1080p Full HD</option>
+                                    <option value="best">🌟 Best (4K / 1440p)</option>
+                                    <option value="720p">⚡ 720p HD (Fast)</option>
+                                </select>
+                            </div>
+
+                            <div class="form-group col">
+                                <label for="whisper_model">Whisper Speech Model</label>
+                                <select id="whisper_model" name="whisper_model">
+                                    <option value="tiny" selected>⚡ tiny (Fastest)</option>
+                                    <option value="base">⚖️ base (Higher Accuracy)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group col">
+                                <label for="burn_captions">Animated Captions</label>
+                                <select id="burn_captions" name="burn_captions">
+                                    <option value="true" selected>💬 Yes - Pop-in Captions</option>
+                                    <option value="false">🚫 No - Clean Video</option>
+                                </select>
+                            </div>
+
+                            <div class="form-group col">
+                                <label for="caption_position">Caption Placement</label>
+                                <select id="caption_position" name="caption_position">
+                                    <option value="near_facecam" selected>🎯 Near Facecam</option>
+                                    <option value="middle">🎬 Screen Center</option>
+                                    <option value="bottom">🔻 Lower Third</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group col">
+                                <label for="thumbnail_style">Thumbnail Trend Style</label>
+                                <select id="thumbnail_style" name="thumbnail_style">
+                                    <option value="auto" selected>🤖 Auto-Match Audience</option>
+                                    <option value="gaming_hype">🔥 Gaming / Hype</option>
+                                    <option value="podcast_clean">🎙️ Podcast / Editorial</option>
+                                    <option value="reaction_shock">😱 Live / Reaction</option>
+                                    <option value="cinematic_drama">🎬 Cinematic / Story</option>
+                                </select>
+                            </div>
+
+                            <div class="form-group col">
+                                <label for="live_capture_seconds">Live &amp; Long VOD Chunk</label>
+                                <select id="live_capture_seconds" name="live_capture_seconds">
+                                    <option value="60">🧪 1 Minute Chunks</option>
+                                    <option value="180">⚡ 3 Minute Chunks</option>
+                                    <option value="300" selected>🎯 5 Minute Chunks</option>
+                                    <option value="600">🔥 10 Minute Chunks</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="feature-subbox">
+                            <div class="inline-check" style="margin-top: 0;">
+                                <input type="checkbox" id="live_continuous" name="live_continuous" checked>
+                                <label for="live_continuous">♾️ <strong>Parallel Chunk Mode</strong> (Live streams &amp; long videos &gt;10m, auto-deletes chunks)</label>
+                            </div>
+                            <div class="inline-check">
+                                <input type="checkbox" id="use_live_chat" name="use_live_chat" checked>
+                                <label for="use_live_chat">💬 <strong>Read Live Chat Replay</strong> for hype spikes</label>
+                            </div>
+                        </div>
+
+                        <!-- Series Mode -->
+                        <div class="feature-subbox">
+                            <div style="display: flex; align-items: center; gap: 10px;">
+                                <label class="toggle-switch" style="margin-bottom: 0;">
+                                    <input type="checkbox" id="series_mode" name="series_mode">
+                                    <span class="slider"></span>
+                                </label>
+                                <span style="font-weight: 600; font-size: 0.88rem; color: #e0e7ff;">
+                                    🎬 Series Mode (Part 1, Part 2... Badge &amp; Order)
+                                </span>
+                            </div>
+                            <div id="seriesTitleContainer" style="display: none; margin-top: 10px;">
+                                <input type="text" id="series_title" name="series_title" placeholder="Series Name (blank = auto video title)" autocomplete="off">
+                                <div class="inline-check">
+                                    <input type="checkbox" id="full_video_series" name="full_video_series">
+                                    <label for="full_video_series">📼 <strong>Full Video in Series</strong> (0:00 to end sequentially)</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Gemini Key -->
+                        <div class="form-group">
+                            <label for="gemini_api_key">
+                                <span>✨ Google Gemini API Key</span>
+                                <span class="optional-tag">Optional AI</span>
+                            </label>
+                            <input type="password" id="gemini_api_key" name="gemini_api_key" placeholder="AIzaSy... (blank = offline heuristics)" autocomplete="off">
+                        </div>
+
+                        <!-- Cleanup & YouTube Auto-Upload -->
+                        <div class="inline-check">
                             <input type="checkbox" id="delete_source" name="delete_source" checked>
-                            <span class="slider"></span>
-                        </label>
-                        <span class="toggle-label" style="font-size: 0.88rem; color: #cbd5e1;">
-                            🧹 Auto-delete source video after clipping (frees up storage automatically)
-                        </span>
-                    </div>
-
-                    <div class="form-group checkbox-group" style="padding: 4px 0 10px 0;">
-                        <label class="toggle-switch">
+                            <label for="delete_source">🧹 Auto-delete downloaded source files after clipping</label>
+                        </div>
+                        <div class="inline-check">
                             <input type="checkbox" id="auto_upload" name="auto_upload">
-                            <span class="slider"></span>
-                        </label>
-                        <span class="toggle-label" style="font-size: 0.88rem; color: #cbd5e1;">
-                            📤 Auto-upload generated Shorts to YouTube (<a href="/youtube" style="color: #818cf8; text-decoration: underline;">Configure Channel</a>)
-                        </span>
-                    </div>
+                            <label for="auto_upload">📤 Auto-upload Shorts to YouTube (<a href="/youtube" style="color: #818cf8; text-decoration: underline;">Configure</a>)</label>
+                        </div>
+                    </details>
 
-                    <div class="form-actions-row" style="display: flex; gap: 10px; margin-top: 12px;">
+                    <div class="form-actions-row" style="display: flex; gap: 10px;">
                         <button type="submit" id="submitBtn" class="btn-primary" style="flex: 2; margin-top: 0;">
                             <span class="btn-icon">⚡</span>
                             <span class="btn-text">Extract Viral Shorts</span>
@@ -246,19 +223,15 @@
                             <span>Start Fresh</span>
                         </button>
                     </div>
-                    <a href="/youtube" class="btn-start-fresh" style="width: 100%; margin-top: 10px; text-decoration: none; border-color: rgba(239, 68, 68, 0.45); color: #fca5a5;">
-                        <span>📤</span>
-                        <span>Go to YouTube Auto-Upload &amp; Configuration &rarr;</span>
-                    </a>
                 </form>
             </section>
 
             <!-- Right: Real-time Monitor -->
             <section class="card monitor-card">
-                <h2>📊 2. Engine Processing Status</h2>
+                <h2>📊 2. Engine Status</h2>
                 <div id="idleState" class="state-box">
                     <div class="pulse-icon">⏳</div>
-                    <p>Paste a YouTube link and click <strong>Extract Viral Shorts</strong> to begin automated downloading, audio analysis, whisper transcription, and video rendering.</p>
+                    <p>Paste a YouTube link and click <strong>Extract Viral Shorts</strong>. Live streams &amp; long videos automatically stream clips here as each chunk finishes.</p>
                 </div>
 
                 <div id="progressState" class="state-box hidden">
@@ -271,11 +244,11 @@
                     </div>
                     <div class="steps-flow">
                         <div class="step-badge" id="stepDl">1. Download</div>
-                        <div class="step-badge" id="stepAudio">2. Audio & Energy</div>
-                        <div class="step-badge" id="stepWhisper">3. Faster-Whisper</div>
+                        <div class="step-badge" id="stepAudio">2. Audio &amp; Chat</div>
+                        <div class="step-badge" id="stepWhisper">3. Whisper AI</div>
                         <div class="step-badge" id="stepRender">4. 9:16 Render</div>
                     </div>
-                    <div style="margin-top: 18px; display: flex; justify-content: center; gap: 10px;">
+                    <div style="margin-top: 18px; display: flex; justify-content: center;">
                         <button type="button" id="stopBtn" class="btn-stop">
                             <span>🛑</span>
                             <span>Stop Generation</span>
@@ -285,15 +258,11 @@
 
                 <div id="stoppedState" class="state-box stopped-box hidden">
                     <div class="stopped-icon" style="font-size: 2.2rem; margin-bottom: 8px;">🛑</div>
-                    <h3 style="color: #f87171; font-size: 1.15rem; margin-bottom: 6px;">Generation Stopped</h3>
+                    <h3>Generation Stopped</h3>
                     <p id="stoppedMessage" style="color: #cbd5e1; font-size: 0.92rem; max-width: 380px; margin: 0 auto;">Video generation was stopped by user.</p>
                     <div style="display: flex; justify-content: center; gap: 10px; margin-top: 16px;">
-                        <button type="button" class="btn-primary" style="padding: 10px 18px; font-size: 0.9rem; max-width: 160px; margin-top: 0;" onclick="resetToIdle()">
-                            🔄 Try Again
-                        </button>
-                        <button type="button" class="btn-start-fresh" style="padding: 10px 18px; font-size: 0.9rem;" onclick="startFresh()">
-                            ✨ Start Fresh
-                        </button>
+                        <button type="button" class="btn-primary" style="padding: 10px 18px; font-size: 0.9rem; max-width: 160px; margin-top: 0;" onclick="resetToIdle()">🔄 Try Again</button>
+                        <button type="button" class="btn-start-fresh" style="padding: 10px 18px; font-size: 0.9rem;" onclick="startFresh()">✨ Start Fresh</button>
                     </div>
                 </div>
 
@@ -302,12 +271,8 @@
                     <h3 id="errorTitle">Processing Failed</h3>
                     <p id="errorMessage"></p>
                     <div style="display: flex; justify-content: center; gap: 10px; margin-top: 14px;">
-                        <button type="button" class="btn-primary" style="max-width: 160px; padding: 10px 18px; font-size: 0.9rem; margin-top: 0;" onclick="resetToIdle()">
-                            🔄 Try Again
-                        </button>
-                        <button type="button" class="btn-start-fresh" style="padding: 10px 18px; font-size: 0.9rem;" onclick="startFresh()">
-                            ✨ Start Fresh
-                        </button>
+                        <button type="button" class="btn-primary" style="max-width: 160px; padding: 10px 18px; font-size: 0.9rem; margin-top: 0;" onclick="resetToIdle()">🔄 Try Again</button>
+                        <button type="button" class="btn-start-fresh" style="padding: 10px 18px; font-size: 0.9rem;" onclick="startFresh()">✨ Start Fresh</button>
                     </div>
                 </div>
             </section>
@@ -316,7 +281,7 @@
         <!-- Results: Generated Viral Shorts -->
         <section class="results-section">
             <div class="results-header">
-                <h2>🎬 3. Generated High Quality Shorts (1080x1920)</h2>
+                <h2>🎬 3. Generated Shorts (1080x1920)</h2>
                 <span id="resultsCount" class="badge">0 Ready</span>
             </div>
 
@@ -327,15 +292,12 @@
                         <div class="video-wrapper">
                             <video controls preload="metadata">
                                 <source src="{{ item.url }}" type="video/mp4">
-                                Your browser does not support the video tag.
                             </video>
                         </div>
                         <div class="short-info">
                             <h4 class="short-name">{{ item.filename }}</h4>
-                            <p class="short-meta">Size: {{ item.size_mb }} MB • 1080x1920 HD</p>
-                            <a href="{{ item.download_url }}" class="btn-download" download>
-                                📥 Download Short
-                            </a>
+                            <p class="short-meta">Size: {{ item.size_mb }} MB &bull; 1080x1920 HD</p>
+                            <a href="{{ item.download_url }}" class="btn-download" download>📥 Download Short</a>
                         </div>
                     </div>
                     {% endfor %}
