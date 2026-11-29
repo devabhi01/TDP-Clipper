@@ -61,7 +61,7 @@ build_exe.bat
 ```
 Produces:
 1. `dist\TDPClipper.exe` (~9 MB) — Tiny bootstrapper to share with end users.
-2. `dist\TDPClipper-win64.zip` — Full `--onedir` runtime (with FFmpeg + NVIDIA CUDA/cuDNN libs). Upload this exact filename to a GitHub Release on `devabhi01/TDP-Clipper`.
+2. `dist\TDPClipper-win64.zip` — Full `--onedir` runtime (with FFmpeg + NVIDIA CUDA/cuDNN libs). Upload both files to [GitHub Releases](https://github.com/devabhi01/TDP-Clipper/releases) (the launcher downloads `TDPClipper-win64.zip` from `releases/latest/download/TDPClipper-win64.zip`).
 
 ---
 
