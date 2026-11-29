@@ -1,81 +1,41 @@
-# 🛠️ TDP Clipper — Developer Guide (`dev` branch)
+# 🎬 TDP Clipper
 
-> Looking to just install and run TDP Clipper? See the **`main`** branch `README.md` for the non-technical user guide.
-
-An automated 9:16 video clipping engine built with **FastAPI**, **OpenCV**, **faster-whisper**, **FFmpeg**, and optional **Google Gemini AI**.
+Turn any YouTube video, podcast, or livestream into ready-to-post **9:16 YouTube Shorts, TikToks, and Instagram Reels** with automatic framing, animated word-by-word captions, and AI-generated titles & thumbnails.
 
 ---
 
-## 🧱 Architecture Overview
+## ✨ What It Does
 
-- `app/main.py` — FastAPI server, SSE/status endpoints, `JobController` cancellation, `/health`.
-- `app/engine/pipeline.py` — End-to-end clipping pipeline (download, audio extraction, transcription, viral moment selection, framing, rendering, thumbnails).
-- `app/engine/face_detector.py` — Corner webcam detection (`detect_facecam`) & scene-aware podcast speaker detection (`detect_podcast_segments`).
-- `app/engine/video_processor.py` — FFmpeg `filter_complex` 9:16 rendering (`auto_split_facecam`, `podcast_split`, `blur_background`, `crop_center`).
-- `app/engine/subtitle_gen.py` — Word-by-word animated `.ass` subtitle generator.
-- `app/engine/gemini_ai.py` / `viral_finder.py` — Gemini AI viral scoring + offline RMS/keyword fallback.
-- `run.py` — Production Uvicorn entrypoint (`workers=1`, `.env` loader, Windows CUDA/FFmpeg path registration).
-- `launcher.py` — Tiny stdlib Windows bootstrapper (`TDPClipper.exe`) that downloads `TDPClipper-win64.zip` from GitHub Releases on first run.
+- **One-Click Vertical Framing:**
+  - **Gaming / Reaction (`auto_split_facecam`):** Automatically finds your facecam and stacks it above gameplay.
+  - **Podcast (`podcast_split`):** Automatically splits 2–3 speakers and switches to full-screen on single-speaker close-ups.
+  - **Blurred Backdrop / Center Crop:** Clean 9:16 framing for any other video style.
+- **Animated Captions:** Word-by-word highlighted subtitles burned directly into the video.
+- **AI Viral Detection (Optional):** Paste a free Google Gemini API key in **⚙️ API Config** for smarter clip selection, titles, descriptions, hashtags, and thumbnails — or leave it blank to run 100% offline.
 
 ---
 
-## 💻 Local Development Setup
+## 🚀 How to Install & Run (Windows)
 
-### Option A: Docker (Live Mount)
-`docker-compose.yml` mounts `./app:/app/app` into `tdpclipper`:
-```bash
-docker compose up -d
-```
-- HTML/JS/CSS edits reflect immediately.
-- Python edits require:
-  ```bash
-  docker restart tdpclipper
-  ```
-- Syntax check inside container:
-  ```bash
-  docker exec tdpclipper python -m py_compile /app/app/main.py
-  ```
+### Option 1: Standalone `.exe` (Easiest — No Setup Needed)
+1. Download **`TDPClipper.exe`** from the [**Latest Release**](https://github.com/devabhi01/TDP-Clipper/releases/latest) ([Direct Download](https://github.com/devabhi01/TDP-Clipper/releases/latest/download/TDPClipper.exe)).
+2. Put it in a folder (for example, `Desktop\TDP Clipper\TDPClipper.exe`) and double-click it.
+3. On the first launch, it automatically downloads the runtime files into a `runtime/` folder and opens **`http://localhost:8000`** in your browser.
+4. Keep the small console window open while clipping; close it when you're done.
 
-### Option B: Native Python
-Requires Python 3.11+ and FFmpeg on `PATH`:
-```bash
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-python run.py
-```
+### Option 2: Using `tdpclipper.bat` (From Source Zip / Git)
+1. Download or clone this repository.
+2. Double-click **`tdpclipper.bat`**:
+   - If **Docker Desktop** is running, it starts the GPU container automatically.
+   - Otherwise, it sets up Python automatically (requires Python 3.11+ and FFmpeg) and opens **`http://localhost:8000`**.
 
 ---
 
-## 🚀 Production & Release Packaging
+## 🎯 How to Make Clips
 
-### Production Docker (`docker-compose.prod.yml`)
-Self-contained image (no `./app` mount), `/health` check, `restart: unless-stopped`, NVIDIA GPU reservation:
-```bash
-docker compose -f docker-compose.prod.yml up -d --build
-```
-
-### Build Windows `.exe` & GitHub Release Bundle
-```bat
-build_exe.bat
-```
-Produces:
-1. `dist\TDPClipper.exe` (~9 MB) — Tiny bootstrapper to share with end users.
-2. `dist\TDPClipper-win64.zip` — Full `--onedir` runtime (with FFmpeg + NVIDIA CUDA/cuDNN libs). Upload both files to [GitHub Releases](https://github.com/devabhi01/TDP-Clipper/releases) (the launcher downloads `TDPClipper-win64.zip` from `releases/latest/download/TDPClipper-win64.zip`).
-
----
-
-## 💻 CLI Usage
-```bash
-docker exec tdpclipper python cli.py --url "https://www.youtube.com/watch?v=VIDEO_ID" --shorts 3 --mode podcast_split
-```
-- `--mode`: `auto_split_facecam`, `podcast_split`, `blur_background`, `crop_center`, `facecam_top_left`, `facecam_top_right`, `facecam_bottom_left`, `facecam_bottom_right`
-- `--whisper-model`: `tiny`, `base`, `small`, `medium`
-- `--no-captions`: Export without burned-in `.ass` subtitles
-
----
-
-## 🔀 Branch Workflow (`dev` → `main`)
-- All development and testing happen on **`dev`**.
-- **`main`** keeps the user-facing `README.md` and production-tested code.
-- When merging `dev` into `main`, preserve `main`'s user `README.md` (e.g. `git checkout main && git merge dev --no-commit && git checkout HEAD -- README.md && git commit`).
+1. Open **`http://localhost:8000`** in your browser.
+2. *(Optional)* Click **⚙️ API Config** in the top-right corner to save your Google Gemini API key.
+3. Paste a YouTube video, podcast, or livestream URL.
+4. Choose your **Framing Mode** and number of clips.
+5. Click **⚡ Extract Viral Shorts**.
+6. Preview and download your finished `1080x1920` Shorts directly from the dashboard (also saved in the `outputs/` folder next to `TDPClipper.exe`).
