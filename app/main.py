@@ -1,4 +1,5 @@
 import os
+import sys
 import json
 import uuid
 import threading
@@ -49,8 +50,12 @@ app = FastAPI(title="TDP Clipper")
 # Mount static and templates
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), "templates")
-DOWNLOADS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "downloads")
-OUTPUTS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "outputs")
+_DATA_ROOT = (
+    os.environ.get("TDP_DATA_DIR")
+    or (os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.dirname(__file__)))
+)
+DOWNLOADS_DIR = os.path.join(_DATA_ROOT, "downloads")
+OUTPUTS_DIR = os.path.join(_DATA_ROOT, "outputs")
 
 os.makedirs(STATIC_DIR, exist_ok=True)
 os.makedirs(TEMPLATES_DIR, exist_ok=True)
@@ -60,6 +65,11 @@ os.makedirs(OUTPUTS_DIR, exist_ok=True)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.mount("/outputs", StaticFiles(directory=OUTPUTS_DIR), name="outputs")
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
+
+
+@app.get("/health")
+async def health_check():
+    return {"status": "ok"}
 
 # Global task manager with disk persistence
 TASKS_DIR = os.path.join(OUTPUTS_DIR, ".tasks")

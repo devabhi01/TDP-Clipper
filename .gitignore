@@ -6,4 +6,9 @@ outputs/*
 !outputs/.gitkeep
 .env
 .venv/
+.venv_build/
 venv/
+build/
+dist/
+*.spec
+bin/
