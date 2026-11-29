@@ -18,7 +18,7 @@ Turn any YouTube video, podcast, or livestream into ready-to-post **9:16 YouTube
 ## 🚀 How to Install & Run (Windows)
 
 ### Option 1: Standalone `.exe` (Easiest — No Setup Needed)
-1. Download **`TDPClipper.exe`** from the **Releases** page.
+1. Download **`TDPClipper.exe`** from the [**Latest Release**](https://github.com/devabhi01/TDP-Clipper/releases/latest) ([Direct Download](https://github.com/devabhi01/TDP-Clipper/releases/latest/download/TDPClipper.exe)).
 2. Put it in a folder (for example, `Desktop\TDP Clipper\TDPClipper.exe`) and double-click it.
 3. On the first launch, it automatically downloads the runtime files into a `runtime/` folder and opens **`http://localhost:8000`** in your browser.
 4. Keep the small console window open while clipping; close it when you're done.
